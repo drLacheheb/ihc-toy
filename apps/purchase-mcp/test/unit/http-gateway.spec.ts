@@ -212,6 +212,26 @@ describe('HttpErpGateway', () => {
     expect(dup.isUnique).toBe(false)
   })
 
+  it('deduplicates concurrent startup logins into a single /Account/LogOn round-trip', async () => {
+    const stub = createStubFetch()
+    const gw = new HttpErpGateway({
+      baseUrl: 'http://mock-erp.local:800',
+      username: 'buyer1',
+      password: 'ok-pass',
+      fetchImpl: stub.fetchImpl
+    })
+
+    const results = await Promise.all([
+      gw.searchSuppliers({ text: 'pharma' }),
+      gw.searchSuppliers({ text: 'pharma' }),
+      gw.searchSuppliers({ text: 'pharma' }),
+      gw.searchSuppliers({ text: 'pharma' }),
+      gw.searchSuppliers({ text: 'pharma' })
+    ])
+    expect(results.every((r) => r[0]?.id === 42)).toBe(true)
+    expect(stub.getLoginCalls()).toBe(1)
+  })
+
   it('rejects malformed non-object ERP lookup payloads with a PROTOCOL error', () => {
     expect(() => mapLookupOption('corrupted-row')).toThrow(McpDomainError)
   })

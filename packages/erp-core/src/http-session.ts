@@ -43,6 +43,8 @@ export class ErpHttpSession {
   private readonly fetchImpl: typeof fetch
   private readonly cookies = new Map<string, string>()
   private authenticated = false
+  private loginInFlight: Promise<void> | null = null
+  private loginEpoch = 0
 
   constructor(config: HttpSessionConfig) {
     this.baseUrl = config.baseUrl.replace(/\/+$/, '')
@@ -83,10 +85,7 @@ export class ErpHttpSession {
     }
   }
 
-  async ensureAuthenticated(force = false): Promise<void> {
-    if (this.authenticated && !force) {
-      return
-    }
+  private async performLogin(): Promise<void> {
     if (!this.isConfigured) {
       throw new McpDomainError(
         'AUTHENTICATION',
@@ -118,6 +117,29 @@ export class ErpHttpSession {
     })
     await verifyLoginResponse(loginResp)
     this.authenticated = true
+    this.loginEpoch += 1
+  }
+
+  async ensureAuthenticated(force = false): Promise<void> {
+    if (this.authenticated && !force) {
+      return
+    }
+    if (this.loginInFlight !== null) {
+      return this.loginInFlight
+    }
+    const task = this.performLogin().finally(() => {
+      this.loginInFlight = null
+    })
+    this.loginInFlight = task
+    return task
+  }
+
+  private async refreshSessionIfStale(epochBefore: number): Promise<void> {
+    if (this.loginEpoch !== epochBefore) {
+      return
+    }
+    this.authenticated = false
+    await this.ensureAuthenticated(true)
   }
 
   private async sendAuthenticated(
@@ -128,6 +150,7 @@ export class ErpHttpSession {
     const qs = opts.params ? buildQueryString(opts.params) : ''
     const url = `${this.baseUrl}${opts.path}${qs}`
     for (let attempt = 0; attempt < 2; attempt += 1) {
+      const epochBefore = this.loginEpoch
       const resp = await this.rawFetch(url, {
         method: opts.method,
         headers,
@@ -135,8 +158,7 @@ export class ErpHttpSession {
       })
       if (isLoginRedirect(resp) || resp.status === 401 || resp.status === 403) {
         if (attempt === 0) {
-          this.authenticated = false
-          await this.ensureAuthenticated(true)
+          await this.refreshSessionIfStale(epochBefore)
           continue
         }
         throw new McpDomainError('AUTHENTICATION', `ERP session expired calling ${opts.path}.`)
