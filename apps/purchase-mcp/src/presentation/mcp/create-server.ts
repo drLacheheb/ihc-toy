@@ -14,13 +14,16 @@ export interface IhcPurchaseMcpDependencies {
 }
 
 const SERVER_INSTRUCTIONS = [
-  'Stateless ERP Purchase Invoice MCP server for looking up ERP data, validating totals, managing IHC Purchase Invoices, and downloading official invoice/receipt PDFs.',
-  'Workflow rules:',
-  '1. Resolve real ERP IDs first via ihc_lookup_suppliers, ihc_lookup_items, and ihc_lookup_reference_data (or the ihc://defaults resource). Never invent IDs.',
-  '2. Call ihc_preview_purchase_invoice to calculate exact ERP totals, check duplicate supplier invoice numbers, expiry/shelf-life rules, and price anomalies.',
-  '3. Present a clear markdown preview table to the coworker and STOP for explicit approval before calling ihc_create_purchase_invoice or ihc_update_purchase_invoice with confirm=true.',
-  '4. After registration, offer to download the Purchase Invoice PDF and/or linked Inventory Receipt PDF via ihc_download_invoice_pdf (fr, ar, or en).',
-  '5. Inspect existing invoices via ihc_inspect_invoices before editing or deleting. Only invoke ihc_delete_purchase_invoice (destructive) on explicit user request.'
+  'IHC accounting Purchase Invoice MCP server (read lookups, validation preview, create/update/delete unposted invoices, and download official invoice PDFs).',
+  'Scope: Accounting Purchase Invoices ONLY. Never create or modify warehouse stock.',
+  'Mandatory workflow rules:',
+  '1. Resolve real ERP IDs first via ihc_search_suppliers and ihc_search_items. Never invent or guess IDs. If a search returns 0 matches, retry with shorter keywords or Arabic/Latin variations, or ask the user.',
+  '2. Omit optional header/line IDs (invoiceSeries, warehouseId, currencyId, paymentTermId, unitId) unless the user explicitly asks to override them. IHC clinic defaults (invoiceSeries 1, Warehouse 144 Main Store, DZ, Cash) and item default units are applied automatically.',
+  '3. Always use the exact unitPrice written on the paper invoice — do not alter unit prices to fix paper rounding.',
+  '4. Always call ihc_preview_purchase_invoice first, show a clear markdown table of header, lines, net total, and warnings, then STOP and wait for explicit user approval before calling ihc_create_purchase_invoice or ihc_update_purchase_invoice with confirm=true.',
+  '5. When creating multiple invoices in a batch, call ihc_create_purchase_invoice ONE AT A TIME in chronological order so ERP invoice serial numbers stay sequential.',
+  '6. After saving, offer to download the official PDF via ihc_download_invoice_pdf (language: ar, fr, or en).',
+  '7. Before editing or deleting, inspect the invoice via ihc_inspect_invoices (mode="detail"). Only call ihc_delete_purchase_invoice on explicit user request.'
 ].join('\n')
 
 export function createIhcPurchaseMcpServer(deps: IhcPurchaseMcpDependencies): McpServer {

@@ -19,14 +19,15 @@ export function registerIhcPrompts(server: McpServer): void {
     },
     ({ sourceDescription }) =>
       userPromptResult([
-        `Add a Purchase Invoice into the clinic ERP from ${sourceDescription ?? 'the provided invoice details'}.`,
-        'Follow these steps:',
-        '1. Extract supplier name, supplier invoice number, invoice date, due date, PO number (if any), and every line item (code/name, quantity, unit price, discount %, VAT/TVA %, expiry date, batch/lot).',
-        '2. Call ihc_lookup_suppliers (with includeDefaults=true) to resolve the exact ERP supplierId.',
-        '3. Call ihc_lookup_items (with includeUomsAndPrice=true for matched items) to resolve exact itemId, uomId, expiry rules, and last purchase price. Ask me if any item is ambiguous.',
-        '4. Call ihc_preview_purchase_invoice and show me a clean markdown table of header, lines, subtotal, discounts, VAT, net total, and warnings.',
-        '5. STOP and wait for my explicit confirmation before calling ihc_create_purchase_invoice with confirm=true.',
-        '6. Once saved, offer to download the Purchase Invoice PDF and/or Inventory Receipt PDF via ihc_download_invoice_pdf (fr, ar, or en).'
+        `Add an accounting Purchase Invoice into the clinic ERP from ${sourceDescription ?? 'the provided invoice details'}.`,
+        'Follow these exact steps:',
+        '1. Extract supplier name, paper invoice number, invoice date, and every line (name/code, quantity, exact unit price printed on paper, VAT % or discount % if any).',
+        '2. Call ihc_search_suppliers to find the exact ERP supplierId. Never invent IDs.',
+        '3. Call ihc_search_items to find each exact ERP itemId (default unit and requiresExpiryDate are auto-filled by preview/create). If any item is ambiguous or returns 0 matches, try shorter words or ask me.',
+        '4. Omit optional defaults (invoiceSeries=1, warehouseId=144 Main Store, currency=DZ, Cash) unless I ask to override them. Never touch warehouse stock.',
+        '5. Call ihc_preview_purchase_invoice and show a clear markdown table of header, lines, net total, and warnings.',
+        '6. STOP and wait for my explicit approval before calling ihc_create_purchase_invoice with confirm=true (for multiple invoices, create one at a time in order).',
+        '7. After saving, offer to download the official PDF via ihc_download_invoice_pdf (ar, fr, or en).'
       ])
   )
 }
