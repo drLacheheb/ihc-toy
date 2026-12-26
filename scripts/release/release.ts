@@ -38,7 +38,7 @@ export async function lookupGitHubRelease(
     '--json',
     'tagName,isDraft,isPrerelease,publishedAt'
   ])
-  const commit = await execute('gh', ['api', `repos/${repo}/commits/tags/${tag}`, '--jq', '.sha'])
+  const commit = await execute('gh', ['api', `repos/${repo}/commits/${tag}`, '--jq', '.sha'])
   return { ...(JSON.parse(stdout) as GitHubReleaseInfo), sha: commit.stdout.trim() }
 }
 
