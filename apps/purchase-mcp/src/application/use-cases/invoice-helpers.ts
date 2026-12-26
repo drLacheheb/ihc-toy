@@ -1,29 +1,136 @@
-import type { PurchaseInvoice, ValidationIssue } from '../../domain'
-import { checkPriceVarianceWarning, isoToDmy, McpDomainError } from '../../domain'
-import type { IErpGateway } from '../ports'
+import type {
+  InvoiceLineInput,
+  PurchaseInvoice,
+  PurchaseInvoiceInput,
+  ValidationIssue
+} from '../../domain'
+import { checkPriceVarianceWarning, McpDomainError } from '../../domain'
+import type { ErpItemOption, IErpGateway } from '../ports'
 import type { CreateInvoiceInput, PreviewInvoiceResult, PreviewLineSummary } from './invoices'
+
+function needsItemHydration(line: InvoiceLineInput): boolean {
+  if (line.action === 'remove' || !line.itemId) {
+    return false
+  }
+  return (
+    !line.unitId ||
+    !line.itemName?.trim() ||
+    !line.itemCode?.trim() ||
+    line.requiresExpiryDate === undefined
+  )
+}
+
+function pickNonEmpty(value: string | undefined, fallback: string): string {
+  return value?.trim() ? value : fallback
+}
+
+function mergeHydratedLine(line: InvoiceLineInput, found: ErpItemOption): InvoiceLineInput {
+  return {
+    ...line,
+    itemCode: pickNonEmpty(line.itemCode, found.code),
+    itemName: pickNonEmpty(line.itemName, found.name),
+    unitId: line.unitId ?? found.defaultUnitId,
+    unitName: pickNonEmpty(line.unitName, found.defaultUnitName),
+    requiresExpiryDate: line.requiresExpiryDate ?? found.requiresExpiryDate,
+    minShelfLife: line.minShelfLife ?? found.minShelfLife,
+    minShelfLifeUnit: line.minShelfLifeUnit ?? found.minShelfLifeUnit,
+    unitRetailPrice: line.unitRetailPrice ?? found.unitRetailPrice
+  }
+}
+
+async function fetchHydratedItems(
+  erp: IErpGateway,
+  ids: readonly number[]
+): Promise<Map<number, ErpItemOption>> {
+  const byId = new Map<number, ErpItemOption>()
+  if (ids.length === 0) {
+    return byId
+  }
+  const results = await Promise.all(
+    ids.map(async (itemId) => {
+      try {
+        const matches = await erp.searchItems({ itemId })
+        return matches.find((m) => m.id === itemId) ?? matches[0]
+      } catch {
+        return undefined
+      }
+    })
+  )
+  for (const item of results) {
+    if (item) {
+      byId.set(item.id, item)
+    }
+  }
+  return byId
+}
+
+async function fetchSupplierNameIfMissing(
+  erp: IErpGateway,
+  supplierId: number | null | undefined,
+  currentName: string | undefined
+): Promise<string> {
+  if (!supplierId || currentName?.trim()) {
+    return ''
+  }
+  try {
+    const list = await erp.searchSuppliers({ contactId: supplierId })
+    return list[0]?.name ?? ''
+  } catch {
+    return ''
+  }
+}
+
+export async function hydrateInvoiceInput<T extends PurchaseInvoiceInput>(
+  erp: IErpGateway,
+  input: T
+): Promise<T> {
+  if (!erp.isConfigured) {
+    return input
+  }
+  const missingItemIds = [
+    ...new Set(
+      input.lines
+        .filter(needsItemHydration)
+        .map((l) => l.itemId ?? 0)
+        .filter((id) => id > 0)
+    )
+  ]
+  const [itemsById, supplierName] = await Promise.all([
+    fetchHydratedItems(erp, missingItemIds),
+    fetchSupplierNameIfMissing(erp, input.supplierId, input.supplierName)
+  ])
+  const lines = input.lines.map((line) => {
+    const found = line.itemId ? itemsById.get(line.itemId) : undefined
+    return found ? mergeHydratedLine(line, found) : line
+  })
+  return {
+    ...input,
+    ...(supplierName.length > 0 ? { supplierName } : {}),
+    lines
+  }
+}
 
 export async function runLiveValidationChecks(
   erp: IErpGateway,
   invoice: PurchaseInvoice,
   out: { errors: ValidationIssue[]; warnings: ValidationIssue[]; checks: string[] }
 ): Promise<void> {
-  if (invoice.supplierId && invoice.supplierInv.trim().length > 0) {
+  if (invoice.supplierId && invoice.supplierInvoiceNumber.trim().length > 0) {
     try {
       const dup = await erp.validateInvoiceRedundancy({
         supplierId: invoice.supplierId,
-        supplierInv: invoice.supplierInv.trim()
+        supplierInvoiceNumber: invoice.supplierInvoiceNumber.trim()
       })
       out.checks.push('ValidateInvoiceRedundancy')
       if (!dup.isUnique) {
         out.errors.push({
           severity: 'error',
           code: 'duplicate_supplier_invoice',
-          field: 'supplierInv',
+          field: 'supplierInvoiceNumber',
           lineNumber: null,
           message:
             dup.message ||
-            `Supplier invoice "${invoice.supplierInv}" already exists for supplier ${String(invoice.supplierId)}.`
+            `Supplier invoice "${invoice.supplierInvoiceNumber}" already exists for supplier ${String(invoice.supplierId)}.`
         })
       }
     } catch (error: unknown) {
@@ -31,7 +138,7 @@ export async function runLiveValidationChecks(
       out.warnings.push({
         severity: 'warning',
         code: 'live_redundancy_check_skipped',
-        field: 'supplierInv',
+        field: 'supplierInvoiceNumber',
         lineNumber: null,
         message: `Live duplicate check skipped: ${msg}`
       })
@@ -47,13 +154,13 @@ export async function checkLinePriceAnomalies(
 ): Promise<void> {
   let fetchedLive = false
   for (const line of invoice.lines) {
-    if (line.status === 'deleted') {
+    if (line.action === 'remove') {
       continue
     }
     let lastPrice = line.lastUnitPrice
-    if (lastPrice === null && line.itemId && line.uomId) {
+    if (lastPrice === null && line.itemId && line.unitId) {
       try {
-        lastPrice = await erp.getItemLastUnitPrice({ itemId: line.itemId, uomId: line.uomId })
+        lastPrice = await erp.getItemLastUnitPrice({ itemId: line.itemId, unitId: line.unitId })
         fetchedLive = true
       } catch {
         break
@@ -75,30 +182,29 @@ export function buildValidationPreview(invoice: PurchaseInvoice): PreviewInvoice
     itemId: line.itemId,
     itemCode: line.itemCode,
     itemName: line.itemName,
-    uomId: line.uomId,
-    uomName: line.uomName,
+    unitId: line.unitId,
+    unitName: line.unitName,
     warehouseId: line.warehouseId ?? invoice.warehouseId,
     recipientId: line.recipientId ?? invoice.recipientId,
     quantity: line.quantity,
     unitPrice: line.unitPrice,
-    salesTaxPercent: line.salesTaxPercent,
-    totalPrice: line.computed.totalPrice,
-    salesTax: line.computed.salesTax,
-    net: line.computed.net,
+    vatPercent: line.vatPercent,
+    subtotal: line.computed.totalPrice,
+    vatAmount: line.computed.salesTax,
+    netTotal: line.computed.net,
     expiryDate: line.expiryDate,
     batch: line.batch,
-    lott: line.lott
+    lot: line.lot
   }))
   return {
     supplierId: invoice.supplierId,
     supplierName: invoice.supplierName,
-    supplierInv: invoice.supplierInv,
-    poNumberManual: invoice.poNumberManual,
+    supplierInvoiceNumber: invoice.supplierInvoiceNumber,
+    purchaseOrderNumber: invoice.purchaseOrderNumber,
     invoiceDate: invoice.invoiceDate,
-    invoiceDateDmy: isoToDmy(invoice.invoiceDate),
-    invoiceDueDate: invoice.invoiceDueDate ?? invoice.invoiceDate,
+    dueDate: invoice.dueDate ?? invoice.invoiceDate,
     branchId: invoice.branchId,
-    boxFile: invoice.boxFile,
+    invoiceSeries: invoice.invoiceSeries,
     warehouseId: invoice.warehouseId,
     recipientId: invoice.recipientId,
     lines
@@ -113,12 +219,6 @@ export function assertCreateGuards(input: CreateInvoiceInput): void {
       'Call ihc_preview_purchase_invoice, present the totals and warnings to the user, and ask for confirmation first.'
     )
   }
-  if (input.createInventoryDoc && (!input.inventoryBoxFile || input.inventoryBoxFile <= 0)) {
-    throw new McpDomainError(
-      'VALIDATION',
-      'inventoryBoxFile (positive integer) is required when createInventoryDoc is true.'
-    )
-  }
 }
 
 export function assertNoValidationErrors(errors: readonly ValidationIssue[]): void {
@@ -131,31 +231,4 @@ export function assertNoValidationErrors(errors: readonly ValidationIssue[]): vo
     `Invoice failed validation (${String(errors.length)} error(s)): ${summary}`,
     'Resolve the listed validation errors and run ihc_preview_purchase_invoice again.'
   )
-}
-
-export async function maybeCreateInventoryReceipt(
-  erp: IErpGateway,
-  invoice: PurchaseInvoice,
-  params: { transId: number | null; input: CreateInvoiceInput; receiptDateIso: string }
-): Promise<{ created: boolean; message: string | null }> {
-  if (
-    !params.input.createInventoryDoc ||
-    params.transId === null ||
-    !params.input.inventoryBoxFile
-  ) {
-    return { created: false, message: null }
-  }
-  try {
-    const res = await erp.createInventoryDocument({
-      transId: params.transId,
-      branchId: invoice.branchId,
-      fileNum: params.input.inventoryBoxFile,
-      receiptDateIso: params.receiptDateIso,
-      docNum: params.input.inventoryDocNum
-    })
-    return { created: res.status, message: res.message }
-  } catch (error: unknown) {
-    const msg = error instanceof Error ? error.message : String(error)
-    return { created: false, message: `Inventory receipt creation failed: ${msg}` }
-  }
 }

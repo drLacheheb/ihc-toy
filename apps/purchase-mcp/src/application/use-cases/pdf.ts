@@ -9,9 +9,9 @@ import {
 import type { IErpGateway, ILocalFileGateway } from '../ports'
 
 export interface DownloadInvoicePdfInput {
-  readonly documentType: InvoicePdfDocumentType
-  readonly transactionId?: number | undefined
-  readonly inventoryTransactionId?: number | undefined
+  readonly documentType?: InvoicePdfDocumentType | undefined
+  readonly invoiceId?: number | undefined
+  readonly inventoryReceiptId?: number | undefined
   readonly language?: ReportLanguage | undefined
   readonly outputDir: string
   readonly filename?: string | undefined
@@ -20,7 +20,7 @@ export interface DownloadInvoicePdfInput {
 export interface DownloadInvoicePdfResult {
   readonly documentType: InvoicePdfDocumentType
   readonly language: ReportLanguage
-  readonly recordId: number
+  readonly documentId: number
   readonly savedPath: string
   readonly filename: string
   readonly sizeBytes: number
@@ -36,35 +36,36 @@ export interface PdfUseCasesDeps {
   readonly files: ILocalFileGateway
 }
 
-async function resolveTargetRecordId(
+async function resolveTargetDocumentId(
   erp: IErpGateway,
+  documentType: InvoicePdfDocumentType,
   input: DownloadInvoicePdfInput
 ): Promise<number> {
-  if (input.documentType === 'invoice') {
-    if (!input.transactionId) {
+  if (documentType === 'invoice') {
+    if (!input.invoiceId) {
       throw new McpDomainError(
         'VALIDATION',
-        'transactionId is required when documentType="invoice".',
-        'Pass the ERP Purchase Invoice ID returned by ihc_create_purchase_invoice or ihc_inspect_invoices.'
+        'invoiceId is required when documentType="invoice".',
+        'Pass the invoiceId returned by ihc_create_purchase_invoice or ihc_inspect_invoices.'
       )
     }
-    return input.transactionId
+    return input.invoiceId
   }
-  if (input.inventoryTransactionId) {
-    return input.inventoryTransactionId
+  if (input.inventoryReceiptId) {
+    return input.inventoryReceiptId
   }
-  if (!input.transactionId) {
+  if (!input.invoiceId) {
     throw new McpDomainError(
       'VALIDATION',
-      'Pass either inventoryTransactionId or transactionId when documentType="inventory_receipt".'
+      'Pass either inventoryReceiptId or invoiceId when documentType="inventory_receipt".'
     )
   }
-  const linkedId = await erp.findLinkedInventoryTransactionId(input.transactionId)
+  const linkedId = await erp.findLinkedInventoryTransactionId(input.invoiceId)
   if (!linkedId) {
     throw new McpDomainError(
       'NOT_FOUND',
-      `Purchase invoice ${String(input.transactionId)} has no linked inventory receipt document.`,
-      'Create an inventory receipt first or pass inventoryTransactionId directly.'
+      `Purchase invoice ${String(input.invoiceId)} has no linked inventory receipt document.`,
+      'Pass documentType="invoice" to download the Purchase Invoice PDF, or pass inventoryReceiptId directly.'
     )
   }
   return linkedId
@@ -73,15 +74,16 @@ async function resolveTargetRecordId(
 export function createPdfUseCases(deps: PdfUseCasesDeps): PdfUseCases {
   return {
     async downloadInvoicePdf(input) {
+      const documentType: InvoicePdfDocumentType = input.documentType ?? 'invoice'
       const language: ReportLanguage = input.language ?? 'fr'
-      const recordId = await resolveTargetRecordId(deps.erp, input)
+      const documentId = await resolveTargetDocumentId(deps.erp, documentType, input)
       const bytes = await deps.erp.downloadReportPdf({
-        documentType: input.documentType,
-        recordId,
+        documentType,
+        documentId,
         language
       })
-      validatePdfBytes(bytes, `${input.documentType} #${String(recordId)}`)
-      const fallback = defaultInvoicePdfFilename(input.documentType, recordId, language)
+      validatePdfBytes(bytes, `${documentType} #${String(documentId)}`)
+      const fallback = defaultInvoicePdfFilename(documentType, documentId, language)
       const filename = resolvePdfFilename(input.filename, fallback)
       const saved = await deps.files.writeDownload({
         outputDir: input.outputDir,
@@ -90,9 +92,9 @@ export function createPdfUseCases(deps: PdfUseCasesDeps): PdfUseCases {
         contentType: 'application/pdf'
       })
       return {
-        documentType: input.documentType,
+        documentType,
         language,
-        recordId,
+        documentId,
         ...saved
       }
     }

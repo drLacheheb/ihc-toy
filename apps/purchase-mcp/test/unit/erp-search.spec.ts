@@ -118,10 +118,10 @@ describe('ERP substring and Arabic search', () => {
     const items = await gw.searchItems({ text: 'اميرة' })
     expect(items).toHaveLength(1)
     expect(items[0]?.id).toBe(4611)
-    expect(items[0]?.defaultUomName).toBe('UNIT')
+    expect(items[0]?.defaultUnitName).toBe('UNIT')
 
     const byId = await gw.searchItems({ itemId: 4611 })
-    expect(byId[0]?.isExpired).toBe(true)
+    expect(byId[0]?.requiresExpiryDate).toBe(true)
     expect(byId[0]?.unitRetailPrice).toBe(250)
 
     const byWh = await gw.searchItems({ text: 'ECOMIN', warehouseId: 4 })

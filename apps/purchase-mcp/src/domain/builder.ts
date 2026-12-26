@@ -3,8 +3,8 @@ import { normalizeIsoDate, todayIsoDate } from '@ihc/erp-core'
 import { calculateLineAmounts, type CalculationPolicy, recalculateInvoice } from './calculator'
 import type {
   ClinicDefaults,
+  InvoiceLineAction,
   InvoiceLineInput,
-  InvoiceLineStatus,
   PurchaseInvoice,
   PurchaseInvoiceInput,
   PurchaseInvoiceLine
@@ -41,27 +41,27 @@ function numOrZero(value: number | undefined): number {
   return value ?? 0
 }
 
-function resolveLineStatus(input: InvoiceLineInput, detailId: number): InvoiceLineStatus {
-  if (input.status !== undefined) {
-    return input.status
+function resolveLineAction(input: InvoiceLineInput, lineId: number): InvoiceLineAction {
+  if (input.action !== undefined) {
+    return input.action
   }
-  return detailId > 0 ? 'edited' : 'newRow'
+  return lineId > 0 ? 'update' : 'add'
 }
 
 function buildLineIdentity(input: InvoiceLineInput, lineNumber: number) {
-  const detailId = numOrZero(input.detailId)
+  const lineId = numOrZero(input.lineId)
   return {
     lineNumber,
-    detailId,
-    status: resolveLineStatus(input, detailId),
+    lineId,
+    action: resolveLineAction(input, lineId),
     itemId: nullableId(input.itemId),
     itemCode: trimStr(input.itemCode),
     itemName: trimStr(input.itemName),
-    isExpired: Boolean(input.isExpired),
-    expiredPeriod: nullableId(input.expiredPeriod),
-    expiredPeriodCategory: input.expiredPeriodCategory ?? null,
-    uomId: nullableId(input.uomId),
-    uomName: trimStr(input.uomName),
+    requiresExpiryDate: Boolean(input.requiresExpiryDate),
+    minShelfLife: nullableId(input.minShelfLife),
+    minShelfLifeUnit: input.minShelfLifeUnit ?? null,
+    unitId: nullableId(input.unitId),
+    unitName: trimStr(input.unitName),
     warehouseId: nullableId(input.warehouseId),
     warehouseName: trimStr(input.warehouseName),
     recipientId: nullableId(input.recipientId),
@@ -75,11 +75,11 @@ function buildLinePricing(input: InvoiceLineInput) {
     unitPrice: numOrZero(input.unitPrice),
     lastUnitPrice: nullableId(input.lastUnitPrice),
     unitRetailPrice: nullableId(input.unitRetailPrice),
-    cashDiscountPercent: numOrZero(input.cashDiscountPercent),
+    discountPercent: numOrZero(input.discountPercent),
     seasonalDiscountPercent: numOrZero(input.seasonalDiscountPercent),
     quantityDiscountPercent: numOrZero(input.quantityDiscountPercent),
     specialDiscountPercent: numOrZero(input.specialDiscountPercent),
-    salesTaxPercent: numOrZero(input.salesTaxPercent),
+    vatPercent: numOrZero(input.vatPercent),
     addRatioTaxPercent: numOrZero(input.addRatioTaxPercent),
     withholdTaxPercent: numOrZero(input.withholdTaxPercent)
   }
@@ -88,7 +88,7 @@ function buildLinePricing(input: InvoiceLineInput) {
 function buildLineTracking(input: InvoiceLineInput) {
   return {
     batch: trimStr(input.batch),
-    lott: trimStr(input.lott),
+    lot: trimStr(input.lot),
     expiryDate: normalizeIsoDate(input.expiryDate),
     bonusQuantity: nullableId(input.bonusQuantity),
     quantityBeforeBonus: nullableId(input.quantityBeforeBonus),
@@ -117,25 +117,25 @@ function buildHeaderIdentity(
   referenceDate: Date | undefined
 ) {
   return {
-    transactionId: nullableId(input.transactionId),
+    invoiceId: nullableId(input.invoiceId),
     branchId: input.branchId ?? d.branchId,
     invoiceTypeId: input.invoiceTypeId ?? d.invoiceTypeId,
     supplierId: nullableId(input.supplierId),
     supplierName: trimStr(input.supplierName),
     purchaseAgentId: input.purchaseAgentId ?? d.purchaseAgentId,
     invoiceDate: normalizeIsoDate(input.invoiceDate) ?? todayIsoDate(referenceDate),
-    invoiceDueDate: normalizeIsoDate(input.invoiceDueDate),
+    dueDate: normalizeIsoDate(input.dueDate),
     invoiceNumber: numOrZero(input.invoiceNumber),
-    boxFile: input.boxFile ?? d.boxFile
+    invoiceSeries: input.invoiceSeries ?? d.invoiceSeries
   }
 }
 
 function buildHeaderDocumentsAndOrg(input: PurchaseInvoiceInput, d: ClinicDefaults) {
   return {
-    supplierInv: trimStr(input.supplierInv),
+    supplierInvoiceNumber: trimStr(input.supplierInvoiceNumber),
     specialNumber: trimStr(input.specialNumber),
     boxNumber: trimStr(input.boxNumber),
-    poNumberManual: trimStr(input.poNumberManual),
+    purchaseOrderNumber: trimStr(input.purchaseOrderNumber),
     paymentTermId: nullableId(input.paymentTermId, d.paymentTermId),
     integrationId: nullableId(input.integrationId, d.integrationId),
     departmentId: nullableId(input.departmentId, d.departmentId),
@@ -170,7 +170,7 @@ function buildHeaderPercents(input: PurchaseInvoiceInput) {
     headerSalesTaxPercent: numOrZero(input.headerSalesTaxPercent),
     headerAddRatioTaxPercent: numOrZero(input.headerAddRatioTaxPercent),
     headerWithholdTaxPercent: numOrZero(input.headerWithholdTaxPercent),
-    masterNotes: trimStr(input.masterNotes)
+    notes: trimStr(input.notes)
   }
 }
 

@@ -1,7 +1,14 @@
 import { encodeFormPairs, flattenNestedParams, type FormPair, isoToDmy } from '@ihc/erp-core'
 
 import { recalculateInvoice } from './calculator'
-import type { PurchaseInvoice, PurchaseInvoiceLine } from './types'
+import type { InvoiceLineAction, PurchaseInvoice, PurchaseInvoiceLine } from './types'
+
+const ERP_LINE_STATUS: Record<InvoiceLineAction, string> = {
+  add: 'newRow',
+  update: 'edited',
+  remove: 'deleted',
+  keep: ''
+}
 
 function optNumOrEmpty(val: number | null): number | string {
   return val ?? ''
@@ -12,14 +19,14 @@ function buildMasterIdentityFields(
   oper: 'add' | 'edit'
 ): Record<string, unknown> {
   const invoiceDmy = isoToDmy(calc.invoiceDate)
-  const dueDmy = isoToDmy(calc.invoiceDueDate ?? calc.invoiceDate)
+  const dueDmy = isoToDmy(calc.dueDate ?? calc.invoiceDate)
   return {
-    Id: oper === 'edit' ? (calc.transactionId ?? 0) : 0,
+    Id: oper === 'edit' ? (calc.invoiceId ?? 0) : 0,
     BranchId: calc.branchId,
     SupplierId: optNumOrEmpty(calc.supplierId),
     PurchaseAgentId: calc.purchaseAgentId,
     InvoiceNumber: calc.invoiceNumber,
-    BoxFile: calc.boxFile,
+    BoxFile: calc.invoiceSeries,
     InvoiceDate: invoiceDmy,
     Invoice_Date: invoiceDmy,
     InvoiceDueDate: dueDmy,
@@ -32,13 +39,13 @@ function buildMasterIdentityFields(
     MainCurrencyRate: calc.mainCurrencyRate,
     APInvoiceTypeId: calc.invoiceTypeId,
     DepartmentId: optNumOrEmpty(calc.departmentId),
-    SupplierInv: calc.supplierInv,
+    SupplierInv: calc.supplierInvoiceNumber,
     SpecialNum: calc.specialNumber,
     SpecialNumber: calc.specialNumber,
     BoxNum: calc.boxNumber,
     BoxNumber: calc.boxNumber,
-    PoNumManual: calc.poNumberManual,
-    PoNumberManual: calc.poNumberManual,
+    PoNumManual: calc.purchaseOrderNumber,
+    PoNumberManual: calc.purchaseOrderNumber,
     PricelistId: optNumOrEmpty(calc.pricelistId),
     ContractId: optNumOrEmpty(calc.contractId),
     AssignToId: optNumOrEmpty(calc.assignToId),
@@ -76,7 +83,7 @@ function buildMasterTotalFields(
     InvoiceNetEquivalent: t.invoiceNetEquivalent,
     InvoiceBalance: t.invoiceNet,
     InvoiceBalanceEquivalent: t.invoiceNetEquivalent,
-    MasterNotes: calc.masterNotes,
+    MasterNotes: calc.notes,
     oper,
     continueToSave
   }
@@ -87,17 +94,17 @@ function buildLineEntityRefs(
   calc: PurchaseInvoice
 ): Record<string, unknown> {
   return {
-    Id: line.detailId,
-    Status: line.status,
+    Id: line.lineId,
+    Status: ERP_LINE_STATUS[line.action],
     Item: {
       Id: line.itemId ?? 0,
       Name: line.itemName,
       Code: line.itemCode,
-      IsExpired: line.isExpired,
-      ExpierdPeriod: optNumOrEmpty(line.expiredPeriod),
-      ExpierdPeriodCategory: line.expiredPeriodCategory ?? ''
+      IsExpired: line.requiresExpiryDate,
+      ExpierdPeriod: optNumOrEmpty(line.minShelfLife),
+      ExpierdPeriodCategory: line.minShelfLifeUnit ?? ''
     },
-    UnitOfMeasure: { Id: line.uomId ?? 0, Name: line.uomName },
+    UnitOfMeasure: { Id: line.unitId ?? 0, Name: line.unitName },
     Warehouse: {
       Id: line.warehouseId ?? calc.warehouseId ?? 0,
       Name: line.warehouseName || calc.warehouseName
@@ -113,12 +120,12 @@ function buildLineAmountFields(line: PurchaseInvoiceLine): Record<string, unknow
   const c = line.computed
   return {
     Batch: line.batch,
-    Lott: line.lott,
+    Lott: line.lot,
     Quantity: line.quantity,
     UnitPrice: line.unitPrice,
     LastUnitPrice: optNumOrEmpty(line.lastUnitPrice),
     UnitRetailPrice: optNumOrEmpty(line.unitRetailPrice),
-    CashDiscountPercentdet: line.cashDiscountPercent,
+    CashDiscountPercentdet: line.discountPercent,
     CashDiscountdet: c.cashDiscount,
     SeasonalDiscountPercentdet: line.seasonalDiscountPercent,
     SeasonalDiscountdet: c.seasonalDiscount,
@@ -126,7 +133,7 @@ function buildLineAmountFields(line: PurchaseInvoiceLine): Record<string, unknow
     QuantityDiscountdet: c.quantityDiscount,
     SpecialDiscountPercentdet: line.specialDiscountPercent,
     SpecialDiscountdet: c.specialDiscount,
-    SalesTaxPercentdet: line.salesTaxPercent,
+    SalesTaxPercentdet: line.vatPercent,
     SalesTaxdet: c.salesTax,
     AddRatioTaxPercentdet: line.addRatioTaxPercent,
     AddRatioTaxdet: c.addRatioTax,
@@ -169,8 +176,8 @@ function serializeLineModel(
   line: PurchaseInvoiceLine,
   calc: PurchaseInvoice
 ): Record<string, unknown> {
-  if (line.status === 'deleted') {
-    return { Id: line.detailId, Status: 'deleted' }
+  if (line.action === 'remove') {
+    return { Id: line.lineId, Status: ERP_LINE_STATUS.remove }
   }
   return {
     ...buildLineEntityRefs(line, calc),

@@ -45,6 +45,18 @@ describe('ERP Purchase MCP protocol surface', () => {
         .map((tool) => tool.name)
       expect(destructive).toEqual(['ihc_delete_purchase_invoice'])
 
+      const createTool = tools.find((tool) => tool.name === 'ihc_create_purchase_invoice')
+      const createProps = Object.keys(createTool?.inputSchema.properties ?? {})
+      expect(createProps).not.toContain('createInventoryDoc')
+      expect(createProps).not.toContain('boxFile')
+      expect(createProps).not.toContain('runLiveChecks')
+      expect(createProps).not.toContain('supplierName')
+      expect(createProps).toContain('invoiceSeries')
+      expect(createProps).toContain('supplierInvoiceNumber')
+      expect(createProps).toContain('dueDate')
+      expect(tools.some((t) => t.name === 'ihc_search_suppliers')).toBe(true)
+      expect(tools.some((t) => t.name === 'ihc_search_items')).toBe(true)
+
       const { resources } = await client.listResources()
       expect(resources.map((r) => r.uri)).toEqual([DEFAULTS_RESOURCE_URI])
 
@@ -60,16 +72,19 @@ describe('ERP Purchase MCP protocol surface', () => {
     try {
       const invoiceArgs = {
         supplierId: 42,
-        supplierName: 'PharmaDist DZ',
-        supplierInv: 'INV-501',
-        lines: [{ itemId: 3002, itemName: 'Sterile Gauze', uomId: 1, quantity: 4, unitPrice: 400 }]
+        supplierInvoiceNumber: 'INV-501',
+        lines: [{ itemId: 3002, quantity: 4, unitPrice: 400 }]
       }
 
       const preview = await client.callTool({
         name: 'ihc_preview_purchase_invoice',
         arguments: invoiceArgs
       })
-      expect(preview.structuredContent).toMatchObject({ isValid: true, readyToSubmit: true })
+      expect(preview.structuredContent).toMatchObject({
+        isValid: true,
+        readyToSubmit: true,
+        preview: { invoiceSeries: 1, supplierName: 'PharmaDist DZ' }
+      })
 
       const blocked = await client.callTool({
         name: 'ihc_create_purchase_invoice',
@@ -81,26 +96,24 @@ describe('ERP Purchase MCP protocol surface', () => {
         name: 'ihc_create_purchase_invoice',
         arguments: { ...invoiceArgs, confirm: true }
       })
-      expect(created.structuredContent).toMatchObject({ created: true, erpTransId: 9001 })
+      expect(created.structuredContent).toMatchObject({ created: true, invoiceId: 9001 })
 
       const updated = await client.callTool({
         name: 'ihc_update_purchase_invoice',
         arguments: {
           ...invoiceArgs,
-          transactionId: 9001,
-          lines: [
-            { detailId: 501, status: 'edited', itemId: 3002, uomId: 1, quantity: 5, unitPrice: 400 }
-          ],
+          invoiceId: 9001,
+          lines: [{ lineId: 501, action: 'update', itemId: 3002, quantity: 5, unitPrice: 400 }],
           confirm: true
         }
       })
-      expect(updated.structuredContent).toMatchObject({ updated: true, erpTransId: 9001 })
+      expect(updated.structuredContent).toMatchObject({ updated: true, invoiceId: 9001 })
 
       const deleted = await client.callTool({
         name: 'ihc_delete_purchase_invoice',
-        arguments: { transactionId: 9001, confirm: true }
+        arguments: { invoiceId: 9001, confirm: true }
       })
-      expect(deleted.structuredContent).toMatchObject({ deleted: true, erpTransId: 9001 })
+      expect(deleted.structuredContent).toMatchObject({ deleted: true, invoiceId: 9001 })
     } finally {
       await Promise.all([client.close(), server.close()])
     }
@@ -112,8 +125,7 @@ describe('ERP Purchase MCP protocol surface', () => {
       const pdf = await client.callTool({
         name: 'ihc_download_invoice_pdf',
         arguments: {
-          documentType: 'invoice',
-          transactionId: 9001,
+          invoiceId: 9001,
           language: 'fr',
           outputDir: '/tmp/ihc-out'
         }
@@ -121,7 +133,7 @@ describe('ERP Purchase MCP protocol surface', () => {
       expect(pdf.structuredContent).toMatchObject({
         documentType: 'invoice',
         language: 'fr',
-        recordId: 9001,
+        documentId: 9001,
         filename: 'purchase-invoice-9001-fr.pdf'
       })
 

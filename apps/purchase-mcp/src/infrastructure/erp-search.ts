@@ -133,12 +133,12 @@ function mapSelectItemRow(raw: unknown): ErpItemOption {
     code: row.Code,
     name: row.NameL || row.NameA,
     description: row.Description,
-    isExpired: row.IsExpired === true || hasExpiryPeriod,
-    expiredPeriod: row.ExpierdPeriod,
-    expiredPeriodCategory: row.ExpierdPeriodCategory ?? null,
-    defaultUomId: uom.id,
-    defaultUomName: uom.name,
-    uomGroupId: row.UomGroupId,
+    requiresExpiryDate: row.IsExpired === true || hasExpiryPeriod,
+    minShelfLife: row.ExpierdPeriod,
+    minShelfLifeUnit: row.ExpierdPeriodCategory ?? null,
+    defaultUnitId: uom.id,
+    defaultUnitName: uom.name,
+    unitGroupId: row.UomGroupId,
     isService: row.IsService === true,
     unitRetailPrice: null
   }

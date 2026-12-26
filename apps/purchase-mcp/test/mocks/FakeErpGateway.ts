@@ -1,14 +1,12 @@
 import type {
-  CreateInventoryDocInput,
   ErpConnectionStatus,
   ErpDeleteResult,
-  ErpInventoryDocResult,
   ErpItemOption,
   ErpLookupOption,
   ErpRedundancyResult,
   ErpSubmitResult,
   ErpSupplierOption,
-  ErpUomOption,
+  ErpUnitOption,
   IErpGateway,
   ListRecentInvoicesQuery,
   ReferenceDataKind,
@@ -25,16 +23,15 @@ export class FakeErpGateway implements IErpGateway {
   readonly postedInvoiceIds = new Set<number>([7777])
   readonly submittedInvoices: { invoice: PurchaseInvoice; continueToSave: boolean }[] = []
   readonly updatedInvoices: {
-    transactionId: number
+    invoiceId: number
     invoice: PurchaseInvoice
     continueToSave: boolean
   }[] = []
   readonly deletedInvoiceIds: number[] = []
-  readonly inventoryDocs: CreateInventoryDocInput[] = []
   readonly linkedInventoryIds = new Map<number, number>([[9001, 4401]])
   readonly downloadedReports: {
     documentType: InvoicePdfDocumentType
-    recordId: number
+    documentId: number
     language: ReportLanguage
   }[] = []
 
@@ -49,12 +46,12 @@ export class FakeErpGateway implements IErpGateway {
       code: 'PH-101',
       name: 'Paracetamol 1g',
       description: 'Paracetamol 1g box',
-      isExpired: true,
-      expiredPeriod: 6,
-      expiredPeriodCategory: 'Month',
-      defaultUomId: 1,
-      defaultUomName: 'Box',
-      uomGroupId: 1,
+      requiresExpiryDate: true,
+      minShelfLife: 6,
+      minShelfLifeUnit: 'Month',
+      defaultUnitId: 1,
+      defaultUnitName: 'Box',
+      unitGroupId: 1,
       isService: false,
       unitRetailPrice: 200
     },
@@ -63,12 +60,12 @@ export class FakeErpGateway implements IErpGateway {
       code: 'PH-102',
       name: 'Sterile Gauze',
       description: 'Sterile gauze pack',
-      isExpired: false,
-      expiredPeriod: null,
-      expiredPeriodCategory: null,
-      defaultUomId: 1,
-      defaultUomName: 'Pack',
-      uomGroupId: 1,
+      requiresExpiryDate: false,
+      minShelfLife: null,
+      minShelfLifeUnit: null,
+      defaultUnitId: 1,
+      defaultUnitName: 'Pack',
+      unitGroupId: 1,
       isService: false,
       unitRetailPrice: 500
     }
@@ -135,14 +132,14 @@ export class FakeErpGateway implements IErpGateway {
     )
   }
 
-  getItemUoms(_input: { itemId: number }): Promise<ErpUomOption[]> {
+  getItemUnits(_input: { itemId: number }): Promise<ErpUnitOption[]> {
     return Promise.resolve([
       { id: 1, name: 'Box', equivalent: 1, unitRetailPrice: 200 },
       { id: 2, name: 'Carton', equivalent: 10, unitRetailPrice: 2000 }
     ])
   }
 
-  getItemLastUnitPrice(input: { itemId: number; uomId: number }): Promise<number | null> {
+  getItemLastUnitPrice(input: { itemId: number; unitId: number }): Promise<number | null> {
     return Promise.resolve(input.itemId === 3001 ? 120 : 400)
   }
 
@@ -157,9 +154,9 @@ export class FakeErpGateway implements IErpGateway {
 
   validateInvoiceRedundancy(input: {
     supplierId: number
-    supplierInv: string
+    supplierInvoiceNumber: string
   }): Promise<ErpRedundancyResult> {
-    const key = `${String(input.supplierId)}:${input.supplierInv}`
+    const key = `${String(input.supplierId)}:${input.supplierInvoiceNumber}`
     if (this.duplicatePairs.has(key)) {
       return Promise.resolve({
         isUnique: false,
@@ -170,11 +167,42 @@ export class FakeErpGateway implements IErpGateway {
   }
 
   listRecentInvoices(_query: ListRecentInvoicesQuery): Promise<Record<string, unknown>> {
-    return Promise.resolve({ Success: true, Results: [{ Id: 8471, SupplierInv: 'FAC-100' }] })
+    return Promise.resolve({
+      Success: true,
+      MiniMasters: [
+        {
+          Id: 8471,
+          InvceNum: 1598,
+          BF: 1,
+          SupN: 'PharmaDist DZ',
+          SupplierInv: 'FAC-100',
+          Dte: '24/12/2026',
+          InvStpWhN: 'Main Store',
+          CurrN: 'DZ',
+          Ttl: 1600,
+          Nt: 1600,
+          GlPstd: null,
+          CB: 'buyer1'
+        }
+      ]
+    })
   }
 
-  getInvoiceDetails(masterId: number): Promise<Record<string, unknown>[]> {
-    return Promise.resolve([{ MasterId: masterId, ItemId: 3001, Quantity: 10 }])
+  getInvoiceDetails(_masterId: number): Promise<Record<string, unknown>[]> {
+    return Promise.resolve([
+      {
+        Id: 501,
+        I: 'Paracetamol 1g',
+        U: 'Box',
+        W: 'Main Store',
+        Q: 10,
+        P: 200,
+        LUP: 120,
+        Stp: 9,
+        Ltp: 2000,
+        DNt: 2180
+      }
+    ])
   }
 
   isInvoicePosted(transactionId: number): Promise<boolean> {
@@ -203,14 +231,14 @@ export class FakeErpGateway implements IErpGateway {
   }
 
   updatePurchaseInvoice(input: {
-    transactionId: number
+    invoiceId: number
     invoice: PurchaseInvoice
     continueToSave: boolean
   }): Promise<ErpSubmitResult> {
     this.updatedInvoices.push(input)
     return Promise.resolve({
       status: true,
-      transId: input.transactionId,
+      transId: input.invoiceId,
       message: 'Purchase invoice updated successfully',
       haveRight: false
     })
@@ -221,18 +249,13 @@ export class FakeErpGateway implements IErpGateway {
     return Promise.resolve({ status: true, message: 'Purchase invoice deleted successfully.' })
   }
 
-  createInventoryDocument(input: CreateInventoryDocInput): Promise<ErpInventoryDocResult> {
-    this.inventoryDocs.push(input)
-    return Promise.resolve({ status: true, message: 'Inventory document created successfully' })
-  }
-
   findLinkedInventoryTransactionId(invoiceTransactionId: number): Promise<number | null> {
     return Promise.resolve(this.linkedInventoryIds.get(invoiceTransactionId) ?? null)
   }
 
   downloadReportPdf(input: {
     documentType: InvoicePdfDocumentType
-    recordId: number
+    documentId: number
     language: ReportLanguage
   }): Promise<Uint8Array> {
     this.downloadedReports.push(input)

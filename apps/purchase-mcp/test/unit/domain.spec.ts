@@ -18,28 +18,28 @@ function sampleInvoice(): PurchaseInvoice {
     {
       supplierId: 42,
       supplierName: 'PharmaDist DZ',
-      supplierInv: 'FAC-2026-0099',
-      poNumberManual: 'PO-88',
+      supplierInvoiceNumber: 'FAC-2026-0099',
+      purchaseOrderNumber: 'PO-88',
       invoiceDate: '2026-12-24',
-      invoiceDueDate: '2027-01-23',
+      dueDate: '2027-01-23',
       warehouseName: 'Central Store',
       recipientName: 'Pharmacy',
-      masterNotes: 'Urgent',
+      notes: 'Urgent',
       lines: [
         {
           itemId: 3001,
           itemCode: 'MED-01',
           itemName: 'Amoxicillin 1g',
-          isExpired: true,
-          expiredPeriod: 6,
-          expiredPeriodCategory: 'Month',
-          uomId: 1,
-          uomName: 'Box',
+          requiresExpiryDate: true,
+          minShelfLife: 6,
+          minShelfLifeUnit: 'Month',
+          unitId: 1,
+          unitName: 'Box',
           quantity: 20,
           unitPrice: 350,
-          salesTaxPercent: 9,
+          vatPercent: 9,
           batch: 'B22',
-          lott: 'L99',
+          lot: 'L99',
           expiryDate: '2028-06-30'
         }
       ]
@@ -54,9 +54,9 @@ describe('ERP domain rules', () => {
       {
         quantity: 10,
         unitPrice: 100,
-        cashDiscountPercent: 10,
+        discountPercent: 10,
         seasonalDiscountPercent: 5,
-        salesTaxPercent: 19,
+        vatPercent: 19,
         withholdTaxPercent: 2
       },
       {
@@ -79,9 +79,9 @@ describe('ERP domain rules', () => {
       {
         quantity: 10,
         unitPrice: 100,
-        cashDiscountPercent: 10,
+        discountPercent: 10,
         seasonalDiscountPercent: 10,
-        salesTaxPercent: 19
+        vatPercent: 19
       },
       {
         cumulativeDiscount: true,
@@ -137,14 +137,14 @@ describe('ERP domain rules', () => {
   it('serializes edit payloads with edited, newRow, and deleted lines excluding deleted from totals', () => {
     const edited = buildPurchaseInvoice(
       {
-        transactionId: 8471,
+        invoiceId: 8471,
         supplierId: 42,
-        supplierInv: 'FAC-8471',
+        supplierInvoiceNumber: 'FAC-8471',
         invoiceDate: '2026-12-24',
         lines: [
-          { detailId: 501, status: 'edited', itemId: 3001, uomId: 1, quantity: 2, unitPrice: 100 },
-          { detailId: 502, status: 'deleted' },
-          { itemId: 3002, uomId: 1, quantity: 3, unitPrice: 50 }
+          { lineId: 501, action: 'update', itemId: 3001, unitId: 1, quantity: 2, unitPrice: 100 },
+          { lineId: 502, action: 'remove' },
+          { itemId: 3002, unitId: 1, quantity: 3, unitPrice: 50 }
         ]
       },
       DEFAULT_CLINIC_IDS
@@ -236,9 +236,9 @@ describe('ERP domain rules', () => {
         {
           quantity: 10,
           unitPrice: 100,
-          cashDiscountPercent: 10,
+          discountPercent: 10,
           seasonalDiscountPercent: 5,
-          salesTaxPercent: 19,
+          vatPercent: 19,
           withholdTaxPercent: 2
         },
         {

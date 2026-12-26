@@ -3,7 +3,8 @@ export {
   aggregateTotals,
   calculateLineAmounts,
   type CalculationPolicy,
-  recalculateInvoice
+  recalculateInvoice,
+  summarizeInvoiceTotals
 } from './calculator'
 export {
   defaultInvoicePdfFilename,
@@ -19,15 +20,17 @@ export {
 export type {
   ClinicDefaults,
   ComputedLineAmounts,
+  InvoiceLineAction,
   InvoiceLineInput,
-  InvoiceLineStatus,
   InvoiceTotals,
+  InvoiceTotalsSummary,
+  PublicClinicDefaults,
   PurchaseInvoice,
   PurchaseInvoiceInput,
   PurchaseInvoiceLine,
   ValidationIssue
 } from './types'
-export { DEFAULT_CLINIC_IDS } from './types'
+export { DEFAULT_CLINIC_IDS, toPublicClinicDefaults } from './types'
 export {
   checkPriceVarianceWarning,
   DEFAULT_PRICE_VARIANCE_WARN_PCT,

@@ -205,7 +205,10 @@ describe('HttpErpGateway', () => {
     expect(suppliers[0]?.id).toBe(42)
     expect(stub.getLoginCalls()).toBe(3)
 
-    const dup = await good.validateInvoiceRedundancy({ supplierId: 42, supplierInv: 'DUP-001' })
+    const dup = await good.validateInvoiceRedundancy({
+      supplierId: 42,
+      supplierInvoiceNumber: 'DUP-001'
+    })
     expect(dup.isUnique).toBe(false)
   })
 
@@ -225,14 +228,14 @@ describe('HttpErpGateway', () => {
 
     const invoice = buildPurchaseInvoice(
       {
-        transactionId: 8471,
+        invoiceId: 8471,
         supplierId: 42,
-        lines: [{ detailId: 501, itemId: 3002, uomId: 1, quantity: 2, unitPrice: 100 }]
+        lines: [{ lineId: 501, itemId: 3002, unitId: 1, quantity: 2, unitPrice: 100 }]
       },
       DEFAULT_CLINIC_IDS
     )
     const upd = await gw.updatePurchaseInvoice({
-      transactionId: 8471,
+      invoiceId: 8471,
       invoice,
       continueToSave: false
     })
@@ -256,17 +259,17 @@ describe('HttpErpGateway', () => {
 
     const frBytes = await gw.downloadReportPdf({
       documentType: 'inventory_receipt',
-      recordId: invId ?? 0,
+      documentId: invId ?? 0,
       language: 'fr'
     })
     const enBytes = await gw.downloadReportPdf({
       documentType: 'invoice',
-      recordId: 8471,
+      documentId: 8471,
       language: 'en'
     })
     const arBytes = await gw.downloadReportPdf({
       documentType: 'invoice',
-      recordId: 8471,
+      documentId: 8471,
       language: 'ar'
     })
     expect(new TextDecoder().decode(frBytes)).toContain('%dl-prev-fr')

@@ -3,14 +3,13 @@ import type { InvoicePdfDocumentType, PurchaseInvoice, ReportLanguage } from '..
 export type ReferenceDataKind =
   | 'branches'
   | 'warehouses'
-  | 'all_warehouses'
   | 'recipients'
   | 'departments'
   | 'currencies'
   | 'payment_terms'
-  | 'integrations'
+  | 'accounting_links'
   | 'purchase_agents'
-  | 'box_files'
+  | 'invoice_series'
   | 'invoice_type_defaults'
 
 export interface ErpLookupOption {
@@ -32,17 +31,17 @@ export interface ErpItemOption {
   readonly code: string
   readonly name: string
   readonly description: string
-  readonly isExpired: boolean
-  readonly expiredPeriod: number | null
-  readonly expiredPeriodCategory: string | null
-  readonly defaultUomId: number | null
-  readonly defaultUomName: string
-  readonly uomGroupId: number | null
+  readonly requiresExpiryDate: boolean
+  readonly minShelfLife: number | null
+  readonly minShelfLifeUnit: string | null
+  readonly defaultUnitId: number | null
+  readonly defaultUnitName: string
+  readonly unitGroupId: number | null
   readonly isService: boolean
   readonly unitRetailPrice: number | null
 }
 
-export interface ErpUomOption {
+export interface ErpUnitOption {
   readonly id: number
   readonly name: string
   readonly equivalent: number | null
@@ -73,11 +72,6 @@ export interface ErpSubmitResult {
   readonly haveRight: boolean
 }
 
-export interface ErpInventoryDocResult {
-  readonly status: boolean
-  readonly message: string
-}
-
 export interface ErpDeleteResult {
   readonly status: boolean
   readonly message: string
@@ -93,18 +87,10 @@ export interface SearchItemsQuery {
 
 export interface ListRecentInvoicesQuery {
   readonly supplierId?: number | undefined
-  readonly supplierInv?: string | undefined
-  readonly boxFile?: number | undefined
-  readonly transactionId?: number | undefined
+  readonly supplierInvoiceNumber?: string | undefined
+  readonly invoiceSeries?: number | undefined
+  readonly invoiceId?: number | undefined
   readonly notes?: string | undefined
-}
-
-export interface CreateInventoryDocInput {
-  readonly transId: number
-  readonly branchId: number
-  readonly fileNum: number
-  readonly receiptDateIso: string
-  readonly docNum?: number | undefined
 }
 
 export interface IErpGateway {
@@ -122,12 +108,12 @@ export interface IErpGateway {
   }): Promise<Record<string, unknown> | null>
   getContactGroupIntegration(contactId: number): Promise<Record<string, unknown> | null>
   searchItems(query: SearchItemsQuery): Promise<ErpItemOption[]>
-  getItemUoms(input: {
+  getItemUnits(input: {
     itemId: number
     text?: string | undefined
-    uomGroupId?: number | null | undefined
-  }): Promise<ErpUomOption[]>
-  getItemLastUnitPrice(input: { itemId: number; uomId: number }): Promise<number | null>
+    unitGroupId?: number | null | undefined
+  }): Promise<ErpUnitOption[]>
+  getItemLastUnitPrice(input: { itemId: number; unitId: number }): Promise<number | null>
   getReferenceData(input: {
     kind: ReferenceDataKind
     query?: string | undefined
@@ -137,26 +123,25 @@ export interface IErpGateway {
   }): Promise<ErpLookupOption[] | Record<string, unknown> | null>
   validateInvoiceRedundancy(input: {
     supplierId: number
-    supplierInv: string
+    supplierInvoiceNumber: string
   }): Promise<ErpRedundancyResult>
   listRecentInvoices(query: ListRecentInvoicesQuery): Promise<Record<string, unknown>>
-  getInvoiceDetails(masterId: number): Promise<Record<string, unknown>[]>
-  isInvoicePosted(transactionId: number): Promise<boolean>
+  getInvoiceDetails(invoiceId: number): Promise<Record<string, unknown>[]>
+  isInvoicePosted(invoiceId: number): Promise<boolean>
   submitPurchaseInvoice(input: {
     invoice: PurchaseInvoice
     continueToSave: boolean
   }): Promise<ErpSubmitResult>
   updatePurchaseInvoice(input: {
-    transactionId: number
+    invoiceId: number
     invoice: PurchaseInvoice
     continueToSave: boolean
   }): Promise<ErpSubmitResult>
-  deletePurchaseInvoice(transactionId: number): Promise<ErpDeleteResult>
-  createInventoryDocument(input: CreateInventoryDocInput): Promise<ErpInventoryDocResult>
-  findLinkedInventoryTransactionId(invoiceTransactionId: number): Promise<number | null>
+  deletePurchaseInvoice(invoiceId: number): Promise<ErpDeleteResult>
+  findLinkedInventoryTransactionId(invoiceId: number): Promise<number | null>
   downloadReportPdf(input: {
     documentType: InvoicePdfDocumentType
-    recordId: number
+    documentId: number
     language: ReportLanguage
   }): Promise<Uint8Array>
 }

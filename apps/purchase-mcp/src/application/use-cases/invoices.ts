@@ -1,6 +1,6 @@
 import type {
   ClinicDefaults,
-  InvoiceTotals,
+  InvoiceTotalsSummary,
   PurchaseInvoice,
   PurchaseInvoiceInput,
   ValidationIssue
@@ -9,7 +9,7 @@ import {
   buildPurchaseInvoice,
   buildPurchaseInvoiceFormPairs,
   McpDomainError,
-  normalizeIsoDate,
+  summarizeInvoiceTotals,
   validateInvoiceLocally
 } from '../../domain'
 import type { IErpGateway } from '../ports'
@@ -17,7 +17,7 @@ import {
   assertCreateGuards,
   assertNoValidationErrors,
   buildValidationPreview,
-  maybeCreateInventoryReceipt,
+  hydrateInvoiceInput,
   runLiveValidationChecks
 } from './invoice-helpers'
 import {
@@ -29,47 +29,45 @@ import {
   type UpdateInvoiceResult
 } from './invoice-mutations'
 
-export interface PreviewInvoiceInput extends PurchaseInvoiceInput {
-  readonly runLiveChecks?: boolean | undefined
-}
+export type PreviewInvoiceInput = PurchaseInvoiceInput
 
 export interface PreviewLineSummary {
   readonly lineNumber: number
   readonly itemId: number | null
   readonly itemCode: string
   readonly itemName: string
-  readonly uomId: number | null
-  readonly uomName: string
+  readonly unitId: number | null
+  readonly unitName: string
   readonly warehouseId: number | null
   readonly recipientId: number | null
   readonly quantity: number
   readonly unitPrice: number
-  readonly salesTaxPercent: number
-  readonly totalPrice: number
-  readonly salesTax: number
-  readonly net: number
+  readonly vatPercent: number
+  readonly subtotal: number
+  readonly vatAmount: number
+  readonly netTotal: number
   readonly expiryDate: string | null
   readonly batch: string
-  readonly lott: string
+  readonly lot: string
 }
 
 export interface PreviewInvoiceResult {
   readonly isValid: boolean
   readonly readyToSubmit: boolean
+  readonly nextAction: string
   readonly errors: ValidationIssue[]
   readonly warnings: ValidationIssue[]
   readonly liveChecksPerformed: string[]
-  readonly totals: InvoiceTotals
+  readonly totals: InvoiceTotalsSummary
   readonly preview: {
     readonly supplierId: number | null
     readonly supplierName: string
-    readonly supplierInv: string
-    readonly poNumberManual: string
+    readonly supplierInvoiceNumber: string
+    readonly purchaseOrderNumber: string
     readonly invoiceDate: string
-    readonly invoiceDateDmy: string
-    readonly invoiceDueDate: string
+    readonly dueDate: string
     readonly branchId: number
-    readonly boxFile: number
+    readonly invoiceSeries: number
     readonly warehouseId: number | null
     readonly recipientId: number | null
     readonly lines: PreviewLineSummary[]
@@ -78,26 +76,20 @@ export interface PreviewInvoiceResult {
 
 export interface CreateInvoiceInput extends PurchaseInvoiceInput {
   readonly confirm: boolean
-  readonly runLiveChecks?: boolean | undefined
-  readonly continueOnExpiryWarning?: boolean | undefined
-  readonly createInventoryDoc?: boolean | undefined
-  readonly inventoryBoxFile?: number | undefined
-  readonly inventoryDocNum?: number | undefined
-  readonly receiptDate?: string | undefined
+  readonly allowShortShelfLife?: boolean | undefined
 }
 
 export interface CreateInvoiceResult {
   readonly created: boolean
   readonly dryRun: boolean
-  readonly needsExpiryOverride: boolean
-  readonly erpTransId: number | null
+  readonly needsShortShelfLifeApproval: boolean
+  readonly invoiceId: number | null
   readonly message: string
-  readonly inventoryDocCreated: boolean
-  readonly inventoryDocMessage: string | null
+  readonly nextAction: string
   readonly formFieldCount?: number | undefined
   readonly endpoint?: string | undefined
   readonly warnings: ValidationIssue[]
-  readonly totals: InvoiceTotals
+  readonly totals: InvoiceTotalsSummary
 }
 
 export interface InvoiceUseCases {
@@ -114,8 +106,7 @@ export interface InvoiceUseCasesDeps {
 
 async function validateInvoice(
   deps: InvoiceUseCasesDeps,
-  invoice: PurchaseInvoice,
-  runLiveChecks: boolean
+  invoice: PurchaseInvoice
 ): Promise<{
   errors: ValidationIssue[]
   warnings: ValidationIssue[]
@@ -123,7 +114,7 @@ async function validateInvoice(
 }> {
   const { errors, warnings } = validateInvoiceLocally(invoice)
   const liveChecksPerformed: string[] = []
-  if (runLiveChecks && deps.erp.isConfigured) {
+  if (deps.erp.isConfigured) {
     await runLiveValidationChecks(deps.erp, invoice, {
       errors,
       warnings,
@@ -137,20 +128,20 @@ async function executePreview(
   deps: InvoiceUseCasesDeps,
   input: PreviewInvoiceInput
 ): Promise<PreviewInvoiceResult> {
-  const invoice = buildPurchaseInvoice(input, deps.defaults)
-  const { errors, warnings, liveChecksPerformed } = await validateInvoice(
-    deps,
-    invoice,
-    input.runLiveChecks ?? true
-  )
+  const hydrated = await hydrateInvoiceInput(deps.erp, input)
+  const invoice = buildPurchaseInvoice(hydrated, deps.defaults)
+  const { errors, warnings, liveChecksPerformed } = await validateInvoice(deps, invoice)
   const isValid = errors.length === 0
   return {
     isValid,
     readyToSubmit: isValid,
+    nextAction: isValid
+      ? 'Show a clear markdown table of the header, lines, totals, and any warnings to the user. STOP and wait for explicit approval before calling ihc_create_purchase_invoice with confirm=true.'
+      : 'Fix the listed errors (use ihc_search_suppliers or ihc_search_items to resolve missing IDs) and call ihc_preview_purchase_invoice again.',
     errors,
     warnings,
     liveChecksPerformed,
-    totals: invoice.totals,
+    totals: summarizeInvoiceTotals(invoice.totals),
     preview: buildValidationPreview(invoice)
   }
 }
@@ -167,15 +158,15 @@ function buildDryRunResult(
   return {
     created: false,
     dryRun: true,
-    needsExpiryOverride: false,
-    erpTransId: null,
+    needsShortShelfLifeApproval: false,
+    invoiceId: null,
     message: 'ERP_DRY_RUN=true: validated and serialized payload without posting to live ERP.',
-    inventoryDocCreated: false,
-    inventoryDocMessage: null,
+    nextAction:
+      'Report the dry-run validation result to the user. Set ERP_DRY_RUN=false in MCP config and reload to submit live invoices.',
     formFieldCount: pairs.length,
     endpoint: `${baseUrl}/APTransaction/APInvoiceMasterEditDataRefactor?id=null`,
     warnings: options.warnings,
-    totals: invoice.totals
+    totals: summarizeInvoiceTotals(invoice.totals)
   }
 }
 
@@ -187,42 +178,13 @@ function buildExpiryOverrideResult(
   return {
     created: false,
     dryRun: false,
-    needsExpiryOverride: true,
-    erpTransId: null,
+    needsShortShelfLifeApproval: true,
+    invoiceId: null,
     message,
-    inventoryDocCreated: false,
-    inventoryDocMessage: null,
+    nextAction:
+      'Show the ERP short shelf-life warning to the user and retry with allowShortShelfLife=true only if they approve.',
     warnings,
-    totals: invoice.totals
-  }
-}
-
-async function finalizeLiveCreate(
-  deps: InvoiceUseCasesDeps,
-  invoice: PurchaseInvoice,
-  params: {
-    transId: number | null
-    message: string
-    input: CreateInvoiceInput
-    receiptDateIso: string
-    warnings: ValidationIssue[]
-  }
-): Promise<CreateInvoiceResult> {
-  const inv = await maybeCreateInventoryReceipt(deps.erp, invoice, {
-    transId: params.transId,
-    input: params.input,
-    receiptDateIso: params.receiptDateIso
-  })
-  return {
-    created: true,
-    dryRun: false,
-    needsExpiryOverride: false,
-    erpTransId: params.transId,
-    message: params.message,
-    inventoryDocCreated: inv.created,
-    inventoryDocMessage: inv.message,
-    warnings: params.warnings,
-    totals: invoice.totals
+    totals: summarizeInvoiceTotals(invoice.totals)
   }
 }
 
@@ -231,11 +193,11 @@ async function executeCreate(
   input: CreateInvoiceInput
 ): Promise<CreateInvoiceResult> {
   assertCreateGuards(input)
-  const invoice = buildPurchaseInvoice(input, deps.defaults)
-  const { errors, warnings } = await validateInvoice(deps, invoice, input.runLiveChecks ?? true)
+  const hydrated = await hydrateInvoiceInput(deps.erp, input)
+  const invoice = buildPurchaseInvoice(hydrated, deps.defaults)
+  const { errors, warnings } = await validateInvoice(deps, invoice)
   assertNoValidationErrors(errors)
-  const continueToSave = input.continueOnExpiryWarning ?? false
-  const receiptDateIso = normalizeIsoDate(input.receiptDate) ?? invoice.invoiceDate
+  const continueToSave = input.allowShortShelfLife ?? false
   if (deps.erp.dryRun) {
     return buildDryRunResult(invoice, deps.erp.baseUrl, { continueToSave, warnings })
   }
@@ -250,13 +212,17 @@ async function executeCreate(
       'Fix the reported issue, re-run ihc_preview_purchase_invoice, and retry.'
     )
   }
-  return finalizeLiveCreate(deps, invoice, {
-    transId: res.transId,
+  return {
+    created: true,
+    dryRun: false,
+    needsShortShelfLifeApproval: false,
+    invoiceId: res.transId,
     message: res.message,
-    input,
-    receiptDateIso,
-    warnings
-  })
+    nextAction:
+      'Report the invoiceId and ERP document number to the user, and offer to download the official PDF via ihc_download_invoice_pdf (language: ar, fr, or en).',
+    warnings,
+    totals: summarizeInvoiceTotals(invoice.totals)
+  }
 }
 
 export function createInvoiceUseCases(deps: InvoiceUseCasesDeps): InvoiceUseCases {

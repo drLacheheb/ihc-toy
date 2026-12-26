@@ -1,16 +1,14 @@
 import { asArray, asObjectOrNull, ErpHttpSession, type HttpSessionConfig } from '@ihc/erp-core/http'
 
 import type {
-  CreateInventoryDocInput,
   ErpConnectionStatus,
   ErpDeleteResult,
-  ErpInventoryDocResult,
   ErpItemOption,
   ErpLookupOption,
   ErpRedundancyResult,
   ErpSubmitResult,
   ErpSupplierOption,
-  ErpUomOption,
+  ErpUnitOption,
   IErpGateway,
   ListRecentInvoicesQuery,
   ReferenceDataKind,
@@ -19,7 +17,6 @@ import type {
 import {
   buildPurchaseInvoiceFormBody,
   type InvoicePdfDocumentType,
-  isoToDmy,
   type PurchaseInvoice,
   type ReportLanguage
 } from '../domain'
@@ -29,11 +26,10 @@ import { searchErpItems, searchErpSuppliers } from './erp-search'
 import {
   buildReferenceEndpoint,
   mapDeleteResponse,
-  mapInventoryDocResponse,
   mapLookupOption,
   mapRedundancyResponse,
   mapSubmitResponse,
-  mapUomOption
+  mapUnitOption
 } from './purchase-mappers'
 
 export interface HttpErpGatewayConfig extends HttpSessionConfig {
@@ -98,29 +94,29 @@ export class HttpErpGateway implements IErpGateway {
     return searchErpItems(this.session, query)
   }
 
-  async getItemUoms(input: {
+  async getItemUnits(input: {
     itemId: number
     text?: string | undefined
-    uomGroupId?: number | null | undefined
-  }): Promise<ErpUomOption[]> {
+    unitGroupId?: number | null | undefined
+  }): Promise<ErpUnitOption[]> {
     const raw = await this.session.requestJson({
       method: 'GET',
       path: '/UOM/LookupUom',
       params: {
         text: input.text ?? '',
         itemId: input.itemId,
-        uomGrp: input.uomGroupId ?? undefined
+        uomGrp: input.unitGroupId ?? undefined
       },
       context: 'UOM/LookupUom'
     })
-    return asArray(raw).map(mapUomOption)
+    return asArray(raw).map(mapUnitOption)
   }
 
-  async getItemLastUnitPrice(input: { itemId: number; uomId: number }): Promise<number | null> {
+  async getItemLastUnitPrice(input: { itemId: number; unitId: number }): Promise<number | null> {
     const raw = await this.session.requestJson({
       method: 'GET',
       path: '/ApInvoices/GetItemLastUnitPrice',
-      params: { Id: input.itemId, UomId: input.uomId },
+      params: { Id: input.itemId, UomId: input.unitId },
       context: 'ApInvoices/GetItemLastUnitPrice'
     })
     return typeof raw === 'number' && Number.isFinite(raw) ? raw : null
@@ -147,10 +143,10 @@ export class HttpErpGateway implements IErpGateway {
 
   async validateInvoiceRedundancy(input: {
     supplierId: number
-    supplierInv: string
+    supplierInvoiceNumber: string
   }): Promise<ErpRedundancyResult> {
     const formBody = new URLSearchParams({
-      invoiceNumber: input.supplierInv,
+      invoiceNumber: input.supplierInvoiceNumber,
       SupplierId: String(input.supplierId)
     }).toString()
     const raw = await this.session.requestJson({
@@ -170,9 +166,9 @@ export class HttpErpGateway implements IErpGateway {
           path: '/TbApInvoice/MastersQuery',
           params: {
             SupplierFilter: query.supplierId,
-            SupplierInvFilter: query.supplierInv,
-            BoxFileFilter: query.boxFile,
-            transactionId: query.transactionId,
+            SupplierInvFilter: query.supplierInvoiceNumber,
+            BoxFileFilter: query.invoiceSeries,
+            transactionId: query.invoiceId,
             NotesFilter: query.notes
           },
           context: 'TbApInvoice/MastersQuery'
@@ -181,21 +177,21 @@ export class HttpErpGateway implements IErpGateway {
     )
   }
 
-  async getInvoiceDetails(masterId: number): Promise<Record<string, unknown>[]> {
+  async getInvoiceDetails(invoiceId: number): Promise<Record<string, unknown>[]> {
     const raw = await this.session.requestJson({
       method: 'GET',
       path: '/TbApInvoice/DetailsQuery',
-      params: { masterId },
+      params: { masterId: invoiceId },
       context: 'TbApInvoice/DetailsQuery'
     })
     return asArray(raw).map((item) => asObjectOrNull(item) ?? {})
   }
 
-  async isInvoicePosted(transactionId: number): Promise<boolean> {
+  async isInvoicePosted(invoiceId: number): Promise<boolean> {
     const raw = await this.session.requestJson({
       method: 'GET',
       path: '/APTransaction/IsPostedApInvoice',
-      params: { invoiceId: transactionId },
+      params: { invoiceId },
       context: 'APTransaction/IsPostedApInvoice'
     })
     return raw === true
@@ -220,27 +216,27 @@ export class HttpErpGateway implements IErpGateway {
   }
 
   async updatePurchaseInvoice(input: {
-    transactionId: number
+    invoiceId: number
     invoice: PurchaseInvoice
     continueToSave: boolean
   }): Promise<ErpSubmitResult> {
     const formBody = buildPurchaseInvoiceFormBody(
-      { ...input.invoice, transactionId: input.transactionId },
+      { ...input.invoice, invoiceId: input.invoiceId },
       { oper: 'edit', continueToSave: input.continueToSave }
     )
     const raw = await this.session.requestJson({
       method: 'POST',
       path: '/APTransaction/APInvoiceMasterEditDataRefactor',
-      params: { id: input.transactionId },
+      params: { id: input.invoiceId },
       formBody,
       context: 'APTransaction/APInvoiceMasterEditDataRefactor(edit)'
     })
     return mapSubmitResponse(raw)
   }
 
-  async deletePurchaseInvoice(transactionId: number): Promise<ErpDeleteResult> {
+  async deletePurchaseInvoice(invoiceId: number): Promise<ErpDeleteResult> {
     const formBody = new URLSearchParams({
-      id: String(transactionId),
+      id: String(invoiceId),
       oper: 'del'
     }).toString()
     const raw = await this.session.requestJson({
@@ -252,33 +248,13 @@ export class HttpErpGateway implements IErpGateway {
     return mapDeleteResponse(raw)
   }
 
-  async createInventoryDocument(input: CreateInventoryDocInput): Promise<ErpInventoryDocResult> {
-    const form = new URLSearchParams({
-      reqId: String(input.transId),
-      fileNum: String(input.fileNum),
-      branchId: String(input.branchId),
-      receiptDate: isoToDmy(input.receiptDateIso),
-      IsCopyAttatshments: 'false'
-    })
-    if (input.docNum !== undefined) {
-      form.set('docNum', String(input.docNum))
-    }
-    const raw = await this.session.requestJson({
-      method: 'POST',
-      path: '/APTransaction/CreateInventoryDocument',
-      formBody: form.toString(),
-      context: 'APTransaction/CreateInventoryDocument'
-    })
-    return mapInventoryDocResponse(raw)
-  }
-
-  findLinkedInventoryTransactionId(invoiceTransactionId: number): Promise<number | null> {
-    return lookupLinkedInventoryReceiptId(this.session, invoiceTransactionId)
+  findLinkedInventoryTransactionId(invoiceId: number): Promise<number | null> {
+    return lookupLinkedInventoryReceiptId(this.session, invoiceId)
   }
 
   downloadReportPdf(input: {
     documentType: InvoicePdfDocumentType
-    recordId: number
+    documentId: number
     language: ReportLanguage
   }): Promise<Uint8Array> {
     return downloadErpReportPdf(this.session, input)

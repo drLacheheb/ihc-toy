@@ -1,3 +1,4 @@
+export type { InvoiceDetailSummary, InvoiceMasterSummary } from './inspect-mappers'
 export type {
   DeleteInvoiceInput,
   DeleteInvoiceResult,

@@ -27,23 +27,25 @@ function registerCheckConnection(server: McpServer, useCases: LookupUseCases): v
   )
 }
 
-function registerLookupSuppliers(server: McpServer, useCases: LookupUseCases): void {
+function registerSearchSuppliers(server: McpServer, useCases: LookupUseCases): void {
   server.registerTool(
-    'ihc_lookup_suppliers',
+    'ihc_search_suppliers',
     {
-      title: 'Lookup ERP Suppliers',
+      title: 'Search ERP Suppliers',
       description: [
-        'Search active suppliers in live ERP by name, code, or exact supplierId.',
-        'Set includeDefaults=true when narrowing to a single supplier to also fetch supplier-specific payment terms, discounts, and GL AP integration.'
+        'Search active ERP suppliers by substring (Latin, Arabic, or code) or exact supplierId.',
+        'If 0 matches are returned, try a shorter keyword or alternate spelling — never invent a supplierId.'
       ].join(' '),
       inputSchema: {
         query: z.string().trim().optional().describe('Supplier name or code search text'),
-        supplierId: z.number().int().positive().optional().describe('Exact ERP supplier Id'),
-        includeDefaults: z
+        supplierId: z.number().int().positive().optional().describe('Exact ERP supplier ID'),
+        includeSupplierDefaults: z
           .boolean()
           .optional()
-          .describe('Also fetch ContactDefaults and ApGroupIntegration for the matched supplier'),
-        branchId: z.number().int().positive().optional().describe('Branch Id override')
+          .describe(
+            'Also fetch the supplier default payment term, currency, and accounting link from ERP'
+          ),
+        branchId: z.number().int().positive().optional().describe('Branch ID override')
       },
       outputSchema: lookupSuppliersOutput,
       annotations: READ_ONLY_ANNOTATIONS
@@ -52,31 +54,36 @@ function registerLookupSuppliers(server: McpServer, useCases: LookupUseCases): v
   )
 }
 
-function registerLookupItems(server: McpServer, useCases: LookupUseCases): void {
+function registerSearchItems(server: McpServer, useCases: LookupUseCases): void {
   server.registerTool(
-    'ihc_lookup_items',
+    'ihc_search_items',
     {
-      title: 'Lookup ERP Purchasable Items',
+      title: 'Search ERP Purchasable Items',
       description: [
-        'Search active purchasable items in live ERP by name, code, or exact itemId (optionally scoped to a warehouse).',
-        'Set includeUomsAndPrice=true when passing itemId or matching a single item to also retrieve active UOMs and the last purchase unit price.'
+        'Search active purchasable ERP items by substring (Latin, Arabic, or code) or exact itemId.',
+        'Returns defaultUnitId and requiresExpiryDate. If 0 matches are returned, try a shorter keyword — never invent an itemId.'
       ].join(' '),
       inputSchema: {
         query: z.string().trim().optional().describe('Item code or name search text'),
-        itemId: z.number().int().positive().optional().describe('Exact ERP item Id'),
-        warehouseId: z.number().int().positive().optional().describe('Optional warehouse filter'),
-        onlyServiceItems: z.boolean().optional().describe('Restrict to service items'),
-        onlyInventoryItems: z.boolean().optional().describe('Restrict to stock/inventory items'),
-        includeUomsAndPrice: z
-          .boolean()
-          .optional()
-          .describe('Fetch active UOMs and last purchase unit price for the matched item'),
-        uomId: z
+        itemId: z.number().int().positive().optional().describe('Exact ERP item ID'),
+        warehouseId: z
           .number()
           .int()
           .positive()
           .optional()
-          .describe('UOM Id to check last unit price for')
+          .describe('Optional warehouse ID filter'),
+        onlyServiceItems: z.boolean().optional().describe('Restrict to service items'),
+        onlyInventoryItems: z.boolean().optional().describe('Restrict to stock/inventory items'),
+        includeUnitsAndPrice: z
+          .boolean()
+          .optional()
+          .describe('Fetch active units and last purchase unit price for the matched item'),
+        unitId: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe('Unit ID to check last purchase unit price for')
       },
       outputSchema: lookupItemsOutput,
       annotations: READ_ONLY_ANNOTATIONS
@@ -91,7 +98,7 @@ function registerLookupReferenceData(server: McpServer, useCases: LookupUseCases
     {
       title: 'Lookup ERP Reference Data',
       description:
-        'Fetch live ERP lookup lists for branches, warehouses, recipients, departments, currencies, payment terms, AP integrations, purchase agents, box files, or invoice type defaults.',
+        'Fetch live ERP lookup lists for branches, warehouses, recipients, departments, currencies, payment terms, accounting links, purchase agents, invoice series, or invoice type defaults.',
       inputSchema: {
         kind: referenceKindSchema.describe('Reference dataset to fetch'),
         query: z.string().trim().optional().describe('Optional search filter text'),
@@ -100,19 +107,19 @@ function registerLookupReferenceData(server: McpServer, useCases: LookupUseCases
           .int()
           .positive()
           .optional()
-          .describe('Branch Id (defaults to clinic branch)'),
+          .describe('Branch ID (defaults to clinic branch)'),
         departmentId: z
           .number()
           .int()
           .nonnegative()
           .optional()
-          .describe('Department filter for recipients'),
+          .describe('Department ID filter for recipients'),
         invoiceTypeId: z
           .number()
           .int()
           .positive()
           .optional()
-          .describe('Invoice type Id for defaults')
+          .describe('Invoice type ID for defaults')
       },
       outputSchema: lookupReferenceDataOutput,
       annotations: READ_ONLY_ANNOTATIONS
@@ -121,29 +128,44 @@ function registerLookupReferenceData(server: McpServer, useCases: LookupUseCases
   )
 }
 
+const inspectInvoicesInputSchema = {
+  mode: z.enum(['list', 'detail', 'duplicate_check']).describe('Inspection mode'),
+  supplierId: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('Supplier ID filter or duplicate check'),
+  supplierInvoiceNumber: z.string().trim().optional().describe('Paper supplier invoice number'),
+  invoiceSeries: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('Invoice numbering series filter (رقم الملف)'),
+  invoiceId: z.number().int().positive().optional().describe('Existing ERP invoice ID'),
+  notes: z.string().trim().optional().describe('Notes text filter'),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .optional()
+    .describe('Max invoices to return in mode="list" (default 20, max 100)')
+}
+
 function registerInspectInvoices(server: McpServer, useCases: LookupUseCases): void {
   server.registerTool(
     'ihc_inspect_invoices',
     {
-      title: 'Inspect Live ERP Purchase Invoices',
+      title: 'Inspect ERP Purchase Invoices',
       description: [
-        'Query live ERP purchase invoices: use mode="list" to search recent invoices,',
-        'mode="detail" with transactionId to inspect line items, or',
-        'mode="duplicate_check" with supplierId + supplierInv to run ERP ValidateInvoiceRedundancy.'
+        'Inspect existing ERP purchase invoices in clean summary format:',
+        'mode="list" returns up to limit (default 20) recent matching invoices;',
+        'mode="detail" with invoiceId returns line items with lineId for editing;',
+        'mode="duplicate_check" with supplierId + supplierInvoiceNumber checks whether a paper invoice number already exists.'
       ].join(' '),
-      inputSchema: {
-        mode: z.enum(['list', 'detail', 'duplicate_check']).describe('Inspection mode'),
-        supplierId: z
-          .number()
-          .int()
-          .positive()
-          .optional()
-          .describe('Supplier Id filter or duplicate check'),
-        supplierInv: z.string().trim().optional().describe('Supplier paper invoice number'),
-        boxFile: z.number().int().positive().optional().describe('BoxFile serial group filter'),
-        transactionId: z.number().int().positive().optional().describe('Existing ERP invoice Id'),
-        notes: z.string().trim().optional().describe('Notes text filter')
-      },
+      inputSchema: inspectInvoicesInputSchema,
       outputSchema: inspectInvoicesOutput,
       annotations: READ_ONLY_ANNOTATIONS
     },
@@ -153,8 +175,8 @@ function registerInspectInvoices(server: McpServer, useCases: LookupUseCases): v
 
 export function registerLookupTools(server: McpServer, useCases: LookupUseCases): void {
   registerCheckConnection(server, useCases)
-  registerLookupSuppliers(server, useCases)
-  registerLookupItems(server, useCases)
+  registerSearchSuppliers(server, useCases)
+  registerSearchItems(server, useCases)
   registerLookupReferenceData(server, useCases)
   registerInspectInvoices(server, useCases)
 }

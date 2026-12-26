@@ -1,4 +1,4 @@
-export type InvoiceLineStatus = 'newRow' | 'edited' | 'deleted' | ''
+export type InvoiceLineAction = 'add' | 'update' | 'remove' | 'keep'
 
 export interface ClinicDefaults {
   readonly branchId: number
@@ -12,7 +12,7 @@ export interface ClinicDefaults {
   readonly departmentId: number
   readonly recipientId: number
   readonly warehouseId: number
-  readonly boxFile: number
+  readonly invoiceSeries: number
   readonly salesTaxAfterDiscount: boolean
   readonly withholdTaxAfterDiscount: boolean
   readonly cumulativeDiscount: boolean
@@ -30,23 +30,51 @@ export const DEFAULT_CLINIC_IDS: ClinicDefaults = {
   departmentId: 2,
   recipientId: 15,
   warehouseId: 144,
-  boxFile: 30,
+  invoiceSeries: 1,
   salesTaxAfterDiscount: true,
   withholdTaxAfterDiscount: true,
   cumulativeDiscount: false
 }
 
+export interface PublicClinicDefaults {
+  readonly branchId: number
+  readonly invoiceTypeId: number
+  readonly currencyId: number
+  readonly paymentTermId: number
+  readonly accountingLinkId: number
+  readonly purchaseAgentId: number
+  readonly departmentId: number
+  readonly recipientId: number
+  readonly warehouseId: number
+  readonly invoiceSeries: number
+}
+
+export function toPublicClinicDefaults(defaults: ClinicDefaults): PublicClinicDefaults {
+  return {
+    branchId: defaults.branchId,
+    invoiceTypeId: defaults.invoiceTypeId,
+    currencyId: defaults.currencyId,
+    paymentTermId: defaults.paymentTermId,
+    accountingLinkId: defaults.integrationId,
+    purchaseAgentId: defaults.purchaseAgentId,
+    departmentId: defaults.departmentId,
+    recipientId: defaults.recipientId,
+    warehouseId: defaults.warehouseId,
+    invoiceSeries: defaults.invoiceSeries
+  }
+}
+
 export interface InvoiceLineInput {
-  readonly detailId?: number | undefined
-  readonly status?: InvoiceLineStatus | undefined
+  readonly lineId?: number | undefined
+  readonly action?: InvoiceLineAction | undefined
   readonly itemId?: number | null | undefined
   readonly itemCode?: string | undefined
   readonly itemName?: string | undefined
-  readonly isExpired?: boolean | undefined
-  readonly expiredPeriod?: number | null | undefined
-  readonly expiredPeriodCategory?: string | null | undefined
-  readonly uomId?: number | null | undefined
-  readonly uomName?: string | undefined
+  readonly requiresExpiryDate?: boolean | undefined
+  readonly minShelfLife?: number | null | undefined
+  readonly minShelfLifeUnit?: string | null | undefined
+  readonly unitId?: number | null | undefined
+  readonly unitName?: string | undefined
   readonly warehouseId?: number | null | undefined
   readonly warehouseName?: string | undefined
   readonly recipientId?: number | null | undefined
@@ -55,15 +83,15 @@ export interface InvoiceLineInput {
   readonly unitPrice?: number | undefined
   readonly lastUnitPrice?: number | null | undefined
   readonly unitRetailPrice?: number | null | undefined
-  readonly cashDiscountPercent?: number | undefined
+  readonly discountPercent?: number | undefined
   readonly seasonalDiscountPercent?: number | undefined
   readonly quantityDiscountPercent?: number | undefined
   readonly specialDiscountPercent?: number | undefined
-  readonly salesTaxPercent?: number | undefined
+  readonly vatPercent?: number | undefined
   readonly addRatioTaxPercent?: number | undefined
   readonly withholdTaxPercent?: number | undefined
   readonly batch?: string | undefined
-  readonly lott?: string | undefined
+  readonly lot?: string | undefined
   readonly expiryDate?: string | null | undefined
   readonly bonusQuantity?: number | null | undefined
   readonly quantityBeforeBonus?: number | null | undefined
@@ -73,17 +101,17 @@ export interface InvoiceLineInput {
 }
 
 export interface PurchaseInvoiceInput {
-  readonly transactionId?: number | undefined
+  readonly invoiceId?: number | undefined
   readonly supplierId?: number | null | undefined
   readonly supplierName?: string | undefined
-  readonly supplierInv?: string | undefined
+  readonly supplierInvoiceNumber?: string | undefined
   readonly invoiceDate?: string | undefined
-  readonly invoiceDueDate?: string | null | undefined
+  readonly dueDate?: string | null | undefined
   readonly invoiceNumber?: number | undefined
-  readonly poNumberManual?: string | undefined
+  readonly purchaseOrderNumber?: string | undefined
   readonly specialNumber?: string | undefined
   readonly boxNumber?: string | undefined
-  readonly boxFile?: number | undefined
+  readonly invoiceSeries?: number | undefined
   readonly branchId?: number | undefined
   readonly invoiceTypeId?: number | undefined
   readonly purchaseAgentId?: number | undefined
@@ -111,7 +139,7 @@ export interface PurchaseInvoiceInput {
   readonly headerSalesTaxPercent?: number | undefined
   readonly headerAddRatioTaxPercent?: number | undefined
   readonly headerWithholdTaxPercent?: number | undefined
-  readonly masterNotes?: string | undefined
+  readonly notes?: string | undefined
   readonly lines: readonly InvoiceLineInput[]
 }
 
@@ -132,16 +160,16 @@ export interface ComputedLineAmounts {
 
 export interface PurchaseInvoiceLine {
   readonly lineNumber: number
-  readonly detailId: number
-  readonly status: InvoiceLineStatus
+  readonly lineId: number
+  readonly action: InvoiceLineAction
   readonly itemId: number | null
   readonly itemCode: string
   readonly itemName: string
-  readonly isExpired: boolean
-  readonly expiredPeriod: number | null
-  readonly expiredPeriodCategory: string | null
-  readonly uomId: number | null
-  readonly uomName: string
+  readonly requiresExpiryDate: boolean
+  readonly minShelfLife: number | null
+  readonly minShelfLifeUnit: string | null
+  readonly unitId: number | null
+  readonly unitName: string
   readonly warehouseId: number | null
   readonly warehouseName: string
   readonly recipientId: number | null
@@ -150,15 +178,15 @@ export interface PurchaseInvoiceLine {
   readonly unitPrice: number
   readonly lastUnitPrice: number | null
   readonly unitRetailPrice: number | null
-  readonly cashDiscountPercent: number
+  readonly discountPercent: number
   readonly seasonalDiscountPercent: number
   readonly quantityDiscountPercent: number
   readonly specialDiscountPercent: number
-  readonly salesTaxPercent: number
+  readonly vatPercent: number
   readonly addRatioTaxPercent: number
   readonly withholdTaxPercent: number
   readonly batch: string
-  readonly lott: string
+  readonly lot: string
   readonly expiryDate: string | null
   readonly bonusQuantity: number | null
   readonly quantityBeforeBonus: number | null
@@ -184,21 +212,29 @@ export interface InvoiceTotals {
   readonly invoiceNetEquivalent: number
 }
 
+export interface InvoiceTotalsSummary {
+  readonly lineCount: number
+  readonly subtotal: number
+  readonly totalDiscount: number
+  readonly totalVat: number
+  readonly netTotal: number
+}
+
 export interface PurchaseInvoice {
-  readonly transactionId: number | null
+  readonly invoiceId: number | null
   readonly branchId: number
   readonly invoiceTypeId: number
   readonly supplierId: number | null
   readonly supplierName: string
   readonly purchaseAgentId: number
   readonly invoiceDate: string
-  readonly invoiceDueDate: string | null
+  readonly dueDate: string | null
   readonly invoiceNumber: number
-  readonly boxFile: number
-  readonly supplierInv: string
+  readonly invoiceSeries: number
+  readonly supplierInvoiceNumber: string
   readonly specialNumber: string
   readonly boxNumber: string
-  readonly poNumberManual: string
+  readonly purchaseOrderNumber: string
   readonly paymentTermId: number | null
   readonly integrationId: number | null
   readonly departmentId: number | null
@@ -223,7 +259,7 @@ export interface PurchaseInvoice {
   readonly headerSalesTaxPercent: number
   readonly headerAddRatioTaxPercent: number
   readonly headerWithholdTaxPercent: number
-  readonly masterNotes: string
+  readonly notes: string
   readonly lines: readonly PurchaseInvoiceLine[]
   readonly totals: InvoiceTotals
 }

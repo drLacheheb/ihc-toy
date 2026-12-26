@@ -2,13 +2,12 @@ import { z } from 'zod'
 
 import type {
   ErpDeleteResult,
-  ErpInventoryDocResult,
   ErpItemOption,
   ErpLookupOption,
   ErpRedundancyResult,
   ErpSubmitResult,
   ErpSupplierOption,
-  ErpUomOption,
+  ErpUnitOption,
   ReferenceDataKind
 } from '../application'
 import { McpDomainError } from '../domain'
@@ -35,10 +34,6 @@ const REFERENCE_BUILDERS: Record<
     path: '/InvSetupWarehouse/UserWarehouses',
     params: { text: i.query ?? '', branchId: i.branchId }
   }),
-  all_warehouses: (i) => ({
-    path: '/Lookup2/GetWarehouses',
-    params: { 'filter[filters][0][value]': i.branchId }
-  }),
   recipients: (i) =>
     (i.query ?? '').length > 0 || (i.departmentId ?? 0) > 0
       ? {
@@ -52,7 +47,7 @@ const REFERENCE_BUILDERS: Record<
     params: { text: i.query ?? '', 'filter[filters][0][value]': i.branchId }
   }),
   payment_terms: (i) => ({ path: '/Lookup2/TermsOfPaymentList', params: { text: i.query ?? '' } }),
-  integrations: (i) => ({
+  accounting_links: (i) => ({
     path: '/Lookup2/ApIntegrationList',
     params: { text: i.query ?? '', 'filter[filters][0][value]': i.branchId }
   }),
@@ -60,7 +55,7 @@ const REFERENCE_BUILDERS: Record<
     path: '/Lookup2/ContactsPurchaseAgent',
     params: { text: i.query ?? '' }
   }),
-  box_files: (i) => ({
+  invoice_series: (i) => ({
     path: '/DocumentSerial/LookupPurchaseDocumentSerial',
     params: { text: i.query ?? '', branchId: i.branchId }
   }),
@@ -194,19 +189,19 @@ export function mapItemOption(raw: unknown): ErpItemOption {
     code: row.Code,
     name: row.Name,
     description: row.Description,
-    isExpired: row.IsExpired === true,
-    expiredPeriod: row.ExpierdPeriod,
-    expiredPeriodCategory: row.ExpierdPeriodCategory ?? null,
-    defaultUomId: row.DefaultUomId,
-    defaultUomName: row.DefaultUom,
-    uomGroupId: row.UomGroupId,
+    requiresExpiryDate: row.IsExpired === true,
+    minShelfLife: row.ExpierdPeriod,
+    minShelfLifeUnit: row.ExpierdPeriodCategory ?? null,
+    defaultUnitId: row.DefaultUomId,
+    defaultUnitName: row.DefaultUom,
+    unitGroupId: row.UomGroupId,
     isService: row.IsService === true,
     unitRetailPrice: row.UnitRetailPrice
   }
 }
 
-export function mapUomOption(raw: unknown): ErpUomOption {
-  const row = parseWithSchema(rawUomSchema, raw, 'UOM option')
+export function mapUnitOption(raw: unknown): ErpUnitOption {
+  const row = parseWithSchema(rawUomSchema, raw, 'unit option')
   return {
     id: row.Id ?? 0,
     name: row.Name,
@@ -248,14 +243,6 @@ const rawDeleteSchema = z
     doneMessage: z.string().nullable().optional()
   })
   .loose()
-
-export function mapInventoryDocResponse(raw: unknown): ErpInventoryDocResult {
-  const parsed = rawRedundancySchema.safeParse(raw)
-  if (!parsed.success) {
-    return { status: false, message: 'Unexpected response creating inventory document.' }
-  }
-  return { status: parsed.data.status === true, message: parsed.data.message ?? '' }
-}
 
 export function mapDeleteResponse(raw: unknown): ErpDeleteResult {
   const parsed = rawDeleteSchema.safeParse(raw)

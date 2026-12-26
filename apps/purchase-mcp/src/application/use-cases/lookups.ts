@@ -1,27 +1,34 @@
-import type { ClinicDefaults } from '../../domain'
-import { McpDomainError } from '../../domain'
+import type { ClinicDefaults, PublicClinicDefaults } from '../../domain'
+import { McpDomainError, toPublicClinicDefaults } from '../../domain'
 import type {
   ErpConnectionStatus,
   ErpItemOption,
   ErpLookupOption,
   ErpSupplierOption,
-  ErpUomOption,
+  ErpUnitOption,
   IErpGateway,
   ReferenceDataKind
 } from '../ports'
+import {
+  extractMasterRows,
+  type InvoiceDetailSummary,
+  type InvoiceMasterSummary,
+  mapInvoiceDetailRow,
+  mapInvoiceMasterRow
+} from './inspect-mappers'
 
 export interface LookupSuppliersInput {
   readonly query?: string | undefined
   readonly supplierId?: number | undefined
-  readonly includeDefaults?: boolean | undefined
+  readonly includeSupplierDefaults?: boolean | undefined
   readonly branchId?: number | undefined
 }
 
 export interface LookupSuppliersResult {
   readonly count: number
   readonly suppliers: ErpSupplierOption[]
-  readonly contactDefaults?: Record<string, unknown> | null | undefined
-  readonly groupIntegration?: Record<string, unknown> | null | undefined
+  readonly supplierDefaults?: Record<string, unknown> | null | undefined
+  readonly accountingLink?: Record<string, unknown> | null | undefined
 }
 
 export interface LookupItemsInput {
@@ -30,15 +37,15 @@ export interface LookupItemsInput {
   readonly warehouseId?: number | undefined
   readonly onlyServiceItems?: boolean | undefined
   readonly onlyInventoryItems?: boolean | undefined
-  readonly includeUomsAndPrice?: boolean | undefined
-  readonly uomId?: number | undefined
+  readonly includeUnitsAndPrice?: boolean | undefined
+  readonly unitId?: number | undefined
 }
 
 export interface LookupItemsResult {
   readonly count: number
   readonly items: ErpItemOption[]
-  readonly uoms?: ErpUomOption[] | undefined
-  readonly checkedUomId?: number | null | undefined
+  readonly units?: ErpUnitOption[] | undefined
+  readonly checkedUnitId?: number | null | undefined
   readonly lastUnitPrice?: number | null | undefined
 }
 
@@ -60,27 +67,31 @@ export interface LookupReferenceDataResult {
 export interface InspectInvoicesInput {
   readonly mode: 'list' | 'detail' | 'duplicate_check'
   readonly supplierId?: number | undefined
-  readonly supplierInv?: string | undefined
-  readonly boxFile?: number | undefined
-  readonly transactionId?: number | undefined
+  readonly supplierInvoiceNumber?: string | undefined
+  readonly invoiceSeries?: number | undefined
+  readonly invoiceId?: number | undefined
   readonly notes?: string | undefined
+  readonly limit?: number | undefined
 }
 
 export interface InspectInvoicesResult {
   readonly mode: 'list' | 'detail' | 'duplicate_check'
-  readonly masters?: Record<string, unknown> | undefined
-  readonly details?: Record<string, unknown>[] | undefined
+  readonly count?: number | undefined
+  readonly totalMatched?: number | undefined
+  readonly truncated?: boolean | undefined
+  readonly invoices?: InvoiceMasterSummary[] | undefined
+  readonly details?: InvoiceDetailSummary[] | undefined
   readonly isUnique?: boolean | undefined
   readonly message?: string | undefined
 }
 
 export interface LookupUseCases {
-  checkConnection: () => Promise<ErpConnectionStatus & { readonly defaults: ClinicDefaults }>
+  checkConnection: () => Promise<ErpConnectionStatus & { readonly defaults: PublicClinicDefaults }>
   getSafeConfig: () => {
     readonly baseUrl: string
     readonly credentialsConfigured: boolean
     readonly dryRun: boolean
-    readonly defaults: ClinicDefaults
+    readonly defaults: PublicClinicDefaults
   }
   lookupSuppliers: (input: LookupSuppliersInput) => Promise<LookupSuppliersResult>
   lookupItems: (input: LookupItemsInput) => Promise<LookupItemsResult>
@@ -96,15 +107,19 @@ export interface LookupUseCasesDeps {
 async function resolveItemPricing(
   erp: IErpGateway,
   item: ErpItemOption,
-  requestedUomId: number | undefined
-): Promise<{ uoms: ErpUomOption[]; checkedUomId: number | null; lastUnitPrice: number | null }> {
-  const uoms = await erp.getItemUoms({ itemId: item.id, uomGroupId: item.uomGroupId })
-  const targetUomId = requestedUomId ?? item.defaultUomId ?? uoms[0]?.id ?? null
+  requestedUnitId: number | undefined
+): Promise<{
+  units: ErpUnitOption[]
+  checkedUnitId: number | null
+  lastUnitPrice: number | null
+}> {
+  const units = await erp.getItemUnits({ itemId: item.id, unitGroupId: item.unitGroupId })
+  const targetUnitId = requestedUnitId ?? item.defaultUnitId ?? units[0]?.id ?? null
   const lastUnitPrice =
-    targetUomId !== null
-      ? await erp.getItemLastUnitPrice({ itemId: item.id, uomId: targetUomId })
+    targetUnitId !== null
+      ? await erp.getItemLastUnitPrice({ itemId: item.id, unitId: targetUnitId })
       : null
-  return { uoms, checkedUomId: targetUomId, lastUnitPrice }
+  return { units, checkedUnitId: targetUnitId, lastUnitPrice }
 }
 
 function selectSingleItem(
@@ -125,16 +140,16 @@ async function runLookupSuppliers(
     text: input.query,
     contactId: input.supplierId
   })
-  if (!input.includeDefaults || suppliers.length === 0) {
+  if (!input.includeSupplierDefaults || suppliers.length === 0) {
     return { count: suppliers.length, suppliers }
   }
   const targetId = input.supplierId ?? suppliers[0]?.id ?? 0
   const branchId = input.branchId ?? deps.defaults.branchId
-  const [contactDefaults, groupIntegration] = await Promise.all([
+  const [supplierDefaults, accountingLink] = await Promise.all([
     deps.erp.getContactDefaults({ branchId, supplierId: targetId }),
     deps.erp.getContactGroupIntegration(targetId)
   ])
-  return { count: suppliers.length, suppliers, contactDefaults, groupIntegration }
+  return { count: suppliers.length, suppliers, supplierDefaults, accountingLink }
 }
 
 async function runLookupItems(
@@ -149,11 +164,11 @@ async function runLookupItems(
     onlyInventoryItems: input.onlyInventoryItems
   })
   const target = selectSingleItem(items, input.itemId)
-  if (!input.includeUomsAndPrice || !target) {
+  if (!input.includeUnitsAndPrice || !target) {
     return { count: items.length, items }
   }
   const [pricing, detailed] = await Promise.all([
-    resolveItemPricing(erp, target, input.uomId),
+    resolveItemPricing(erp, target, input.unitId),
     input.itemId === undefined && input.warehouseId === undefined
       ? erp.searchItems({ itemId: target.id })
       : Promise.resolve([])
@@ -182,51 +197,69 @@ async function runLookupReference(
   return { kind: input.kind, count: items.length, items }
 }
 
+async function runDuplicateCheck(
+  erp: IErpGateway,
+  input: InspectInvoicesInput
+): Promise<InspectInvoicesResult> {
+  if (!input.supplierId || !input.supplierInvoiceNumber?.trim()) {
+    throw new McpDomainError(
+      'VALIDATION',
+      'duplicate_check mode requires both supplierId and supplierInvoiceNumber.'
+    )
+  }
+  const res = await erp.validateInvoiceRedundancy({
+    supplierId: input.supplierId,
+    supplierInvoiceNumber: input.supplierInvoiceNumber.trim()
+  })
+  return { mode: 'duplicate_check', isUnique: res.isUnique, message: res.message }
+}
+
 async function runInspectInvoices(
   erp: IErpGateway,
   input: InspectInvoicesInput
 ): Promise<InspectInvoicesResult> {
   if (input.mode === 'duplicate_check') {
-    if (!input.supplierId || !input.supplierInv?.trim()) {
-      throw new McpDomainError(
-        'VALIDATION',
-        'duplicate_check mode requires both supplierId and supplierInv.'
-      )
-    }
-    const res = await erp.validateInvoiceRedundancy({
-      supplierId: input.supplierId,
-      supplierInv: input.supplierInv.trim()
-    })
-    return { mode: 'duplicate_check', isUnique: res.isUnique, message: res.message }
+    return runDuplicateCheck(erp, input)
   }
   if (input.mode === 'detail') {
-    if (!input.transactionId) {
-      throw new McpDomainError('VALIDATION', 'detail mode requires transactionId.')
+    if (!input.invoiceId) {
+      throw new McpDomainError('VALIDATION', 'detail mode requires invoiceId.')
     }
-    return { mode: 'detail', details: await erp.getInvoiceDetails(input.transactionId) }
+    const details = (await erp.getInvoiceDetails(input.invoiceId)).map(mapInvoiceDetailRow)
+    return { mode: 'detail', count: details.length, details }
   }
-  const masters = await erp.listRecentInvoices({
+  const limit = Math.min(Math.max(input.limit ?? 20, 1), 100)
+  const rawMasters = await erp.listRecentInvoices({
     supplierId: input.supplierId,
-    supplierInv: input.supplierInv,
-    boxFile: input.boxFile,
-    transactionId: input.transactionId,
+    supplierInvoiceNumber: input.supplierInvoiceNumber,
+    invoiceSeries: input.invoiceSeries,
+    invoiceId: input.invoiceId,
     notes: input.notes
   })
-  return { mode: 'list', masters }
+  const allRows = extractMasterRows(rawMasters)
+  const invoices = allRows.slice(0, limit).map(mapInvoiceMasterRow)
+  return {
+    mode: 'list',
+    count: invoices.length,
+    totalMatched: allRows.length,
+    truncated: allRows.length > limit,
+    invoices
+  }
 }
 
 export function createLookupUseCases(deps: LookupUseCasesDeps): LookupUseCases {
+  const publicDefaults = toPublicClinicDefaults(deps.defaults)
   return {
     async checkConnection() {
       const status = await deps.erp.checkConnection()
-      return { ...status, defaults: deps.defaults }
+      return { ...status, defaults: publicDefaults }
     },
     getSafeConfig() {
       return {
         baseUrl: deps.erp.baseUrl,
         credentialsConfigured: deps.erp.isConfigured,
         dryRun: deps.erp.dryRun,
-        defaults: deps.defaults
+        defaults: publicDefaults
       }
     },
     lookupSuppliers: (input) => runLookupSuppliers(deps, input),

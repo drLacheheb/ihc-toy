@@ -2,6 +2,7 @@ import type {
   ComputedLineAmounts,
   InvoiceLineInput,
   InvoiceTotals,
+  InvoiceTotalsSummary,
   PurchaseInvoice,
   PurchaseInvoiceLine
 } from './types'
@@ -34,7 +35,7 @@ function computeDiscounts(
   line: InvoiceLineInput,
   cumulative: boolean
 ): DiscountAmounts {
-  const cashPct = (line.cashDiscountPercent ?? 0) / 100
+  const cashPct = (line.discountPercent ?? 0) / 100
   const seasonalPct = (line.seasonalDiscountPercent ?? 0) / 100
   const qtyPct = (line.quantityDiscountPercent ?? 0) / 100
   const specialPct = (line.specialDiscountPercent ?? 0) / 100
@@ -77,7 +78,7 @@ export function calculateLineAmounts(
 
   const salesTaxBase = policy.salesTaxAfterDiscount ? afterDiscounts : totalPrice
   const withholdBase = policy.withholdTaxAfterDiscount ? afterDiscounts : totalPrice
-  const salesTax = round2(salesTaxBase * ((line.salesTaxPercent ?? 0) / 100))
+  const salesTax = round2(salesTaxBase * ((line.vatPercent ?? 0) / 100))
   const addRatioTax = round2(withholdBase * ((line.addRatioTaxPercent ?? 0) / 100))
   const withholdTax = round2(withholdBase * ((line.withholdTaxPercent ?? 0) / 100))
   const net = round2(afterDiscounts + salesTax - withholdTax + addRatioTax)
@@ -107,7 +108,7 @@ function sumField(
 }
 
 export function aggregateTotals(lines: readonly PurchaseInvoiceLine[]): InvoiceTotals {
-  const active = lines.filter((line) => line.status !== 'deleted')
+  const active = lines.filter((line) => line.action !== 'remove')
   const totalCashDiscount = round2(sumField(active, (c) => c.cashDiscount))
   const totalSeasonalDiscount = round2(sumField(active, (c) => c.seasonalDiscount))
   const totalQuantityDiscount = round2(sumField(active, (c) => c.quantityDiscount))
@@ -128,6 +129,16 @@ export function aggregateTotals(lines: readonly PurchaseInvoiceLine[]): InvoiceT
     invoiceNet: round2(sumField(active, (c) => c.net)),
     invoiceTotalEquivalent: round4(sumField(active, (c) => c.totalPriceEquivalent)),
     invoiceNetEquivalent: round4(sumField(active, (c) => c.netEquivalent))
+  }
+}
+
+export function summarizeInvoiceTotals(totals: InvoiceTotals): InvoiceTotalsSummary {
+  return {
+    lineCount: totals.lineCount,
+    subtotal: totals.totalInvoice,
+    totalDiscount: totals.totalDiscounts,
+    totalVat: totals.totalSalesTax,
+    netTotal: totals.invoiceNet
   }
 }
 

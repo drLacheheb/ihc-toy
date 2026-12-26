@@ -26,7 +26,11 @@ function readDefaults(env: NodeJS.ProcessEnv): ClinicDefaults {
     departmentId: envInt(env, 'ERP_DEFAULT_DEPARTMENT_ID', d.departmentId),
     recipientId: envInt(env, 'ERP_DEFAULT_RECIPIENT_ID', d.recipientId),
     warehouseId: envInt(env, 'ERP_DEFAULT_WAREHOUSE_ID', d.warehouseId),
-    boxFile: envInt(env, 'ERP_DEFAULT_BOX_FILE', d.boxFile),
+    invoiceSeries: envInt(
+      env,
+      'ERP_DEFAULT_INVOICE_SERIES',
+      envInt(env, 'ERP_DEFAULT_BOX_FILE', d.invoiceSeries)
+    ),
     salesTaxAfterDiscount: envBool(
       env,
       'ERP_DEFAULT_SALES_TAX_AFTER_DISCOUNT',

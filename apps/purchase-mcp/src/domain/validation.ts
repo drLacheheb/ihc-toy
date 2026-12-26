@@ -32,29 +32,29 @@ function validateHeader(invoice: PurchaseInvoice, out: ValidationBuckets): void 
     pushError(out, {
       code: 'missing_supplier',
       field: 'supplierId',
-      message: 'SupplierId is required. Use ihc_lookup_suppliers to pick a supplier.'
+      message: 'Supplier ID is required. Use ihc_search_suppliers to pick a supplier.'
     })
   }
-  if (invoice.boxFile <= 0) {
+  if (invoice.invoiceSeries <= 0) {
     pushError(out, {
-      code: 'missing_box_file',
-      field: 'boxFile',
-      message: 'BoxFile must be a positive integer.'
+      code: 'missing_invoice_series',
+      field: 'invoiceSeries',
+      message: 'invoiceSeries must be a positive integer (default is 1).'
     })
   }
   if (!isPositiveId(invoice.integrationId)) {
     pushError(out, {
-      code: 'missing_integration',
-      field: 'integrationId',
-      message: 'IntegrationManagementSetupAPId is required by ERP.'
+      code: 'missing_accounting_link',
+      field: 'accountingLinkId',
+      message: 'Accounting link ID is required by ERP.'
     })
   }
-  if (invoice.supplierInv.trim().length === 0) {
+  if (invoice.supplierInvoiceNumber.trim().length === 0) {
     pushWarning(out, {
-      code: 'empty_supplier_inv',
-      field: 'supplierInv',
+      code: 'empty_supplier_invoice_number',
+      field: 'supplierInvoiceNumber',
       message:
-        'Supplier invoice number (supplierInv) is empty; entering it enables duplicate checks.'
+        'supplierInvoiceNumber is empty; providing the paper invoice number enables duplicate checks.'
     })
   }
 }
@@ -74,12 +74,12 @@ function validateLineIdentifiers(
       message: `Line ${String(ln)} ("${label}") has no ERP itemId.`
     })
   }
-  if (!isPositiveId(line.uomId)) {
+  if (!isPositiveId(line.unitId)) {
     pushError(out, {
-      code: 'unresolved_uom',
-      field: 'uomId',
+      code: 'unresolved_unit',
+      field: 'unitId',
       lineNumber: ln,
-      message: `Line ${String(ln)} ("${label}") has no ERP uomId.`
+      message: `Line ${String(ln)} ("${label}") has no ERP unitId.`
     })
   }
   if (!isPositiveId(line.warehouseId ?? invoice.warehouseId)) {
@@ -108,15 +108,15 @@ function checkMinimumShelfLife(
   const belowMin = isBelowMinimumShelfLife({
     invoiceDateIso: dates.invoiceDateIso,
     expiryDateIso: dates.expiryDateIso,
-    period: line.expiredPeriod,
-    category: line.expiredPeriodCategory
+    period: line.minShelfLife,
+    category: line.minShelfLifeUnit
   })
   if (belowMin) {
     pushWarning(out, {
       code: 'short_shelf_life',
       field: 'expiryDate',
       lineNumber: line.lineNumber,
-      message: `Line ${String(line.lineNumber)} ("${line.itemName}") shelf life is below ERP threshold (${String(line.expiredPeriod)} ${line.expiredPeriodCategory ?? ''}).`
+      message: `Line ${String(line.lineNumber)} ("${line.itemName}") shelf life is below ERP threshold (${String(line.minShelfLife)} ${line.minShelfLifeUnit ?? ''}).`
     })
   }
 }
@@ -127,12 +127,12 @@ function checkLineExpiry(
   out: ValidationBuckets
 ): void {
   const ln = line.lineNumber
-  if (line.isExpired && !line.expiryDate) {
+  if (line.requiresExpiryDate && !line.expiryDate) {
     pushError(out, {
       code: 'missing_expiry_date',
       field: 'expiryDate',
       lineNumber: ln,
-      message: `Line ${String(ln)} ("${line.itemName}") requires an expiryDate (IsExpired=true).`
+      message: `Line ${String(ln)} ("${line.itemName}") requires an expiryDate (requiresExpiryDate=true).`
     })
     return
   }
@@ -208,7 +208,7 @@ export function checkPriceVarianceWarning(
 export function validateInvoiceLocally(invoice: PurchaseInvoice): ValidationBuckets {
   const out: ValidationBuckets = { errors: [], warnings: [] }
   validateHeader(invoice, out)
-  const activeLines = invoice.lines.filter((line) => line.status !== 'deleted')
+  const activeLines = invoice.lines.filter((line) => line.action !== 'remove')
   if (activeLines.length === 0) {
     pushError(out, {
       code: 'no_lines',
@@ -217,13 +217,13 @@ export function validateInvoiceLocally(invoice: PurchaseInvoice): ValidationBuck
     })
   }
   for (const line of invoice.lines) {
-    if (line.status === 'deleted') {
-      if (line.detailId <= 0) {
+    if (line.action === 'remove') {
+      if (line.lineId <= 0) {
         pushError(out, {
-          code: 'missing_detail_id',
-          field: 'detailId',
+          code: 'missing_line_id',
+          field: 'lineId',
           lineNumber: line.lineNumber,
-          message: `Deleted line ${String(line.lineNumber)} requires a positive detailId.`
+          message: `Removed line ${String(line.lineNumber)} requires a positive lineId.`
         })
       }
       continue

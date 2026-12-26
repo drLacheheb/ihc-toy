@@ -21,56 +21,105 @@ function setupUseCases() {
   }
 }
 
-function sampleInvoiceInput(supplierInv: string): PurchaseInvoiceInput {
+function sampleInvoiceInput(supplierInvoiceNumber: string): PurchaseInvoiceInput {
   return {
     supplierId: 42,
     supplierName: 'PharmaDist DZ',
-    supplierInv,
+    supplierInvoiceNumber,
     invoiceDate: '2026-12-24',
     lines: [
       {
         itemId: 3001,
         itemCode: 'PH-101',
         itemName: 'Paracetamol 1g',
-        isExpired: true,
-        expiredPeriod: 6,
-        expiredPeriodCategory: 'Month',
-        uomId: 1,
-        uomName: 'Box',
+        requiresExpiryDate: true,
+        minShelfLife: 6,
+        minShelfLifeUnit: 'Month',
+        unitId: 1,
+        unitName: 'Box',
         quantity: 10,
         unitPrice: 200,
-        salesTaxPercent: 9,
+        vatPercent: 9,
         expiryDate: '2027-02-01'
       },
       {
         itemId: 3002,
         itemCode: 'PH-102',
         itemName: 'Sterile Gauze',
-        uomId: 1,
-        uomName: 'Pack',
+        unitId: 1,
+        unitName: 'Pack',
         quantity: 5,
         unitPrice: 400,
-        salesTaxPercent: 19
+        vatPercent: 19
       }
     ]
   }
 }
 
 describe('ERP application use cases', () => {
-  it('resolves suppliers with defaults and items with UOMs and last price', async () => {
+  it('resolves suppliers, items, and clean paginated invoice inspection results', async () => {
     const { lookups } = setupUseCases()
-    const sup = await lookups.lookupSuppliers({ query: 'Pharma', includeDefaults: true })
+    const sup = await lookups.lookupSuppliers({ query: 'Pharma', includeSupplierDefaults: true })
     expect(sup.count).toBe(1)
-    expect(sup.contactDefaults).toMatchObject({ PaymentTermId: 3 })
+    expect(sup.supplierDefaults).toMatchObject({ PaymentTermId: 3 })
 
-    const items = await lookups.lookupItems({ itemId: 3001, includeUomsAndPrice: true })
-    expect(items.checkedUomId).toBe(1)
+    const items = await lookups.lookupItems({ itemId: 3001, includeUnitsAndPrice: true })
+    expect(items.checkedUnitId).toBe(1)
     expect(items.lastUnitPrice).toBe(120)
+
+    const list = await lookups.inspectInvoices({ mode: 'list', limit: 10 })
+    expect(list.count).toBe(1)
+    expect(list.invoices?.[0]).toMatchObject({
+      invoiceId: 8471,
+      invoiceNumber: 1598,
+      invoiceSeries: 1,
+      supplierName: 'PharmaDist DZ',
+      subtotal: 1600,
+      netTotal: 1600,
+      isPosted: false
+    })
+
+    const detail = await lookups.inspectInvoices({ mode: 'detail', invoiceId: 8471 })
+    expect(detail.details?.[0]).toMatchObject({
+      lineId: 501,
+      itemName: 'Paracetamol 1g',
+      unitName: 'Box',
+      quantity: 10,
+      subtotal: 2000,
+      vatAmount: 180,
+      netTotal: 2180
+    })
   })
 
-  it('flags duplicates and warnings on preview, handles expiry override, and creates inventory doc', async () => {
+  it('auto-hydrates missing unit and supplier names, flags warnings, and handles shelf-life approval', async () => {
     const { erp, invoices } = setupUseCases()
     erp.requireExpiryOverride = true
+
+    const minimalPreview = await invoices.previewInvoice({
+      supplierId: 42,
+      supplierInvoiceNumber: 'FAC-AUTO-1',
+      invoiceDate: '2026-12-24',
+      lines: [{ itemId: 3002, quantity: 3, unitPrice: 400 }]
+    })
+    expect(minimalPreview.isValid).toBe(true)
+    expect(minimalPreview.preview.invoiceSeries).toBe(1)
+    expect(minimalPreview.preview.supplierName).toBe('PharmaDist DZ')
+    expect(minimalPreview.totals).toEqual({
+      lineCount: 1,
+      subtotal: 1200,
+      totalDiscount: 0,
+      totalVat: 0,
+      netTotal: 1200
+    })
+    expect(minimalPreview.preview.lines[0]).toMatchObject({
+      itemCode: 'PH-102',
+      itemName: 'Sterile Gauze',
+      unitId: 1,
+      unitName: 'Pack',
+      subtotal: 1200,
+      netTotal: 1200
+    })
+    expect(minimalPreview.nextAction).toContain('STOP')
 
     const dupReport = await invoices.previewInvoice(sampleInvoiceInput('DUP-001'))
     expect(dupReport.isValid).toBe(false)
@@ -79,25 +128,18 @@ describe('ERP application use cases', () => {
     expect(dupReport.warnings.some((w) => w.code === 'short_shelf_life')).toBe(true)
 
     const validInput = sampleInvoiceInput('FAC-2026-999')
-    const okReport = await invoices.previewInvoice(validInput)
-    expect(okReport.isValid).toBe(true)
-
     const firstAttempt = await invoices.createInvoice({ ...validInput, confirm: true })
-    expect(firstAttempt.needsExpiryOverride).toBe(true)
+    expect(firstAttempt.needsShortShelfLifeApproval).toBe(true)
     expect(firstAttempt.created).toBe(false)
 
     const finalSubmit = await invoices.createInvoice({
       ...validInput,
       confirm: true,
-      continueOnExpiryWarning: true,
-      createInventoryDoc: true,
-      inventoryBoxFile: 10
+      allowShortShelfLife: true
     })
     expect(finalSubmit.created).toBe(true)
-    expect(finalSubmit.erpTransId).toBe(9001)
-    expect(finalSubmit.inventoryDocCreated).toBe(true)
+    expect(finalSubmit.invoiceId).toBe(9001)
     expect(erp.submittedInvoices).toHaveLength(1)
-    expect(erp.inventoryDocs).toHaveLength(1)
   })
 
   it('blocks unconfirmed submits and supports dry-run mode without posting to live ERP', async () => {
@@ -106,14 +148,14 @@ describe('ERP application use cases', () => {
 
     const input: PurchaseInvoiceInput = {
       supplierId: 42,
-      supplierInv: 'DRY-1',
-      lines: [{ itemId: 3002, itemName: 'Sterile Gauze', uomId: 1, quantity: 2, unitPrice: 400 }]
+      supplierInvoiceNumber: 'DRY-1',
+      lines: [{ itemId: 3002, itemName: 'Sterile Gauze', unitId: 1, quantity: 2, unitPrice: 400 }]
     }
     await expect(invoices.createInvoice({ ...input, confirm: false })).rejects.toThrow(
       /confirm must be true/
     )
 
-    const res = await invoices.createInvoice({ ...input, confirm: true, runLiveChecks: false })
+    const res = await invoices.createInvoice({ ...input, confirm: true })
     expect(res.dryRun).toBe(true)
     expect(res.created).toBe(false)
     expect(erp.submittedInvoices).toHaveLength(0)
@@ -123,29 +165,29 @@ describe('ERP application use cases', () => {
     const { erp, invoices } = setupUseCases()
     const baseInput: PurchaseInvoiceInput = {
       supplierId: 42,
-      supplierInv: 'FAC-8471',
+      supplierInvoiceNumber: 'FAC-8471',
       lines: [
-        { detailId: 501, status: 'edited', itemId: 3002, uomId: 1, quantity: 3, unitPrice: 400 },
-        { detailId: 502, status: 'deleted' }
+        { lineId: 501, action: 'update', itemId: 3002, unitId: 1, quantity: 3, unitPrice: 400 },
+        { lineId: 502, action: 'remove' }
       ]
     }
     await expect(
-      invoices.updateInvoice({ ...baseInput, transactionId: 7777, confirm: true })
+      invoices.updateInvoice({ ...baseInput, invoiceId: 7777, confirm: true })
     ).rejects.toThrow(/GL-posted/)
-    await expect(invoices.deleteInvoice({ transactionId: 7777, confirm: true })).rejects.toThrow(
+    await expect(invoices.deleteInvoice({ invoiceId: 7777, confirm: true })).rejects.toThrow(
       /GL-posted/
     )
 
     const updated = await invoices.updateInvoice({
       ...baseInput,
-      transactionId: 8471,
+      invoiceId: 8471,
       confirm: true
     })
     expect(updated.updated).toBe(true)
-    expect(updated.erpTransId).toBe(8471)
+    expect(updated.invoiceId).toBe(8471)
     expect(erp.updatedInvoices).toHaveLength(1)
 
-    const deleted = await invoices.deleteInvoice({ transactionId: 8471, confirm: true })
+    const deleted = await invoices.deleteInvoice({ invoiceId: 8471, confirm: true })
     expect(deleted.deleted).toBe(true)
     expect(erp.deletedInvoiceIds).toEqual([8471])
   })
@@ -154,33 +196,33 @@ describe('ERP application use cases', () => {
     const { erp, files, pdfs } = setupUseCases()
     const invPdf = await pdfs.downloadInvoicePdf({
       documentType: 'invoice',
-      transactionId: 9001,
+      invoiceId: 9001,
       language: 'ar',
       outputDir: '/tmp/ihc-pdfs'
     })
     expect(invPdf.filename).toBe('purchase-invoice-9001-ar.pdf')
-    expect(invPdf.recordId).toBe(9001)
+    expect(invPdf.documentId).toBe(9001)
     expect(invPdf.sizeBytes).toBeGreaterThan(5)
 
     const receiptPdf = await pdfs.downloadInvoicePdf({
       documentType: 'inventory_receipt',
-      transactionId: 9001,
+      invoiceId: 9001,
       language: 'fr',
       outputDir: '/tmp/ihc-pdfs'
     })
-    expect(receiptPdf.recordId).toBe(4401)
+    expect(receiptPdf.documentId).toBe(4401)
     expect(receiptPdf.filename).toBe('inventory-receipt-4401-fr.pdf')
     expect(files.written).toHaveLength(2)
     expect(erp.downloadedReports[1]).toEqual({
       documentType: 'inventory_receipt',
-      recordId: 4401,
+      documentId: 4401,
       language: 'fr'
     })
 
     await expect(
       pdfs.downloadInvoicePdf({
         documentType: 'inventory_receipt',
-        transactionId: 9999,
+        invoiceId: 9999,
         outputDir: '/tmp/ihc-pdfs'
       })
     ).rejects.toThrow(/no linked inventory receipt/)

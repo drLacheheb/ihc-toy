@@ -1,5 +1,5 @@
 import type {
-  InvoiceTotals,
+  InvoiceTotalsSummary,
   PurchaseInvoice,
   PurchaseInvoiceInput,
   ValidationIssue
@@ -8,80 +8,84 @@ import {
   buildPurchaseInvoice,
   buildPurchaseInvoiceFormPairs,
   McpDomainError,
+  summarizeInvoiceTotals,
   validateInvoiceLocally
 } from '../../domain'
-import { assertNoValidationErrors, checkLinePriceAnomalies } from './invoice-helpers'
+import {
+  assertNoValidationErrors,
+  checkLinePriceAnomalies,
+  hydrateInvoiceInput
+} from './invoice-helpers'
 import type { InvoiceUseCasesDeps } from './invoices'
 
 export interface UpdateInvoiceInput extends PurchaseInvoiceInput {
-  readonly transactionId: number
+  readonly invoiceId: number
   readonly confirm: boolean
-  readonly runLiveChecks?: boolean | undefined
-  readonly continueOnExpiryWarning?: boolean | undefined
+  readonly allowShortShelfLife?: boolean | undefined
 }
 
 export interface UpdateInvoiceResult {
   readonly updated: boolean
   readonly dryRun: boolean
-  readonly needsExpiryOverride: boolean
-  readonly erpTransId: number
+  readonly needsShortShelfLifeApproval: boolean
+  readonly invoiceId: number
   readonly message: string
   readonly formFieldCount?: number | undefined
   readonly endpoint?: string | undefined
   readonly warnings: ValidationIssue[]
-  readonly totals: InvoiceTotals
+  readonly totals: InvoiceTotalsSummary
 }
 
 export interface DeleteInvoiceInput {
-  readonly transactionId: number
+  readonly invoiceId: number
   readonly confirm: boolean
 }
 
 export interface DeleteInvoiceResult {
   readonly deleted: boolean
   readonly dryRun: boolean
-  readonly erpTransId: number
+  readonly invoiceId: number
   readonly message: string
   readonly endpoint?: string | undefined
 }
 
 async function assertInvoiceEditable(
   deps: InvoiceUseCasesDeps,
-  transactionId: number,
+  invoiceId: number,
   action: 'update' | 'delete'
 ): Promise<void> {
   if (!deps.erp.isConfigured) {
     return
   }
-  const posted = await deps.erp.isInvoicePosted(transactionId)
+  const posted = await deps.erp.isInvoicePosted(invoiceId)
   if (posted) {
     throw new McpDomainError(
       'CONFLICT',
-      `Purchase invoice ${String(transactionId)} is already GL-posted and cannot be ${action === 'update' ? 'updated' : 'deleted'}.`,
+      `Purchase invoice ${String(invoiceId)} is already GL-posted and cannot be ${action === 'update' ? 'updated' : 'deleted'}.`,
       'Reverse GL posting in ERP first or create an adjustment/credit transaction instead.'
     )
   }
 }
 
 function buildUpdateDryRun(
-  transactionId: number,
+  invoiceId: number,
   invoice: PurchaseInvoice,
   options: { baseUrl: string; continueToSave: boolean; warnings: ValidationIssue[] }
 ): UpdateInvoiceResult {
   const pairs = buildPurchaseInvoiceFormPairs(
-    { ...invoice, transactionId },
+    { ...invoice, invoiceId },
     { oper: 'edit', continueToSave: options.continueToSave }
   )
   return {
     updated: false,
     dryRun: true,
-    needsExpiryOverride: false,
-    erpTransId: transactionId,
+    needsShortShelfLifeApproval: false,
+    invoiceId,
     message: 'ERP_DRY_RUN=true: validated and serialized update payload without modifying ERP.',
     formFieldCount: pairs.length,
-    endpoint: `${options.baseUrl}/APTransaction/APInvoiceMasterEditDataRefactor?id=${String(transactionId)}`,
+    endpoint: `${options.baseUrl}/APTransaction/APInvoiceMasterEditDataRefactor?id=${String(invoiceId)}`,
     warnings: options.warnings,
-    totals: invoice.totals
+    totals: summarizeInvoiceTotals(invoice.totals)
   }
 }
 
@@ -99,27 +103,27 @@ function mapUpdateResponse(
       return {
         updated: false,
         dryRun: false,
-        needsExpiryOverride: true,
-        erpTransId: input.transactionId,
+        needsShortShelfLifeApproval: true,
+        invoiceId: input.invoiceId,
         message: params.res.message,
         warnings: params.warnings,
-        totals: invoice.totals
+        totals: summarizeInvoiceTotals(invoice.totals)
       }
     }
     throw new McpDomainError(
       'VALIDATION',
       `ERP rejected purchase invoice update: ${params.res.message}`,
-      'Inspect the invoice via ihc_inspect_invoices (mode="detail") and verify line statuses and permissions.'
+      'Inspect the invoice via ihc_inspect_invoices (mode="detail") and verify line actions and permissions.'
     )
   }
   return {
     updated: true,
     dryRun: false,
-    needsExpiryOverride: false,
-    erpTransId: params.res.transId ?? input.transactionId,
+    needsShortShelfLifeApproval: false,
+    invoiceId: params.res.transId ?? input.invoiceId,
     message: params.res.message || 'Purchase invoice updated successfully.',
     warnings: params.warnings,
-    totals: invoice.totals
+    totals: summarizeInvoiceTotals(invoice.totals)
   }
 }
 
@@ -134,23 +138,24 @@ export async function executeUpdate(
       'Show the planned changes and ihc_preview_purchase_invoice totals to the user first.'
     )
   }
-  await assertInvoiceEditable(deps, input.transactionId, 'update')
-  const invoice = buildPurchaseInvoice(input, deps.defaults)
+  await assertInvoiceEditable(deps, input.invoiceId, 'update')
+  const hydrated = await hydrateInvoiceInput(deps.erp, input)
+  const invoice = buildPurchaseInvoice(hydrated, deps.defaults)
   const { errors, warnings } = validateInvoiceLocally(invoice)
-  if ((input.runLiveChecks ?? true) && deps.erp.isConfigured) {
+  if (deps.erp.isConfigured) {
     await checkLinePriceAnomalies(deps.erp, invoice, { warnings, checks: [] })
   }
   assertNoValidationErrors(errors)
-  const continueToSave = input.continueOnExpiryWarning ?? false
+  const continueToSave = input.allowShortShelfLife ?? false
   if (deps.erp.dryRun) {
-    return buildUpdateDryRun(input.transactionId, invoice, {
+    return buildUpdateDryRun(input.invoiceId, invoice, {
       baseUrl: deps.erp.baseUrl,
       continueToSave,
       warnings
     })
   }
   const res = await deps.erp.updatePurchaseInvoice({
-    transactionId: input.transactionId,
+    invoiceId: input.invoiceId,
     invoice,
     continueToSave
   })
@@ -168,28 +173,28 @@ export async function executeDelete(
       'Inspect the invoice via ihc_inspect_invoices and get explicit user confirmation before deleting.'
     )
   }
-  await assertInvoiceEditable(deps, input.transactionId, 'delete')
+  await assertInvoiceEditable(deps, input.invoiceId, 'delete')
   if (deps.erp.dryRun) {
     return {
       deleted: false,
       dryRun: true,
-      erpTransId: input.transactionId,
+      invoiceId: input.invoiceId,
       message: 'ERP_DRY_RUN=true: verified delete request without modifying live ERP.',
       endpoint: `${deps.erp.baseUrl}/APTransaction/APInvoiceMasterEditDataRefactor`
     }
   }
-  const res = await deps.erp.deletePurchaseInvoice(input.transactionId)
+  const res = await deps.erp.deletePurchaseInvoice(input.invoiceId)
   if (!res.status) {
     throw new McpDomainError(
       'VALIDATION',
       `ERP rejected purchase invoice deletion: ${res.message}`,
-      'Verify user PurchaseInvoice.Delete permission and that the invoice has no posted inventory or fixed-asset links.'
+      'Verify delete permission and that the invoice has no posted inventory or fixed-asset links.'
     )
   }
   return {
     deleted: true,
     dryRun: false,
-    erpTransId: input.transactionId,
+    invoiceId: input.invoiceId,
     message: res.message
   }
 }
