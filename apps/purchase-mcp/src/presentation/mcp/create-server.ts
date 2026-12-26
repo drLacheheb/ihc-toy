@@ -7,6 +7,7 @@ import { registerIhcPrompts } from './register-prompts'
 import { registerIhcResources } from './register-resources'
 
 export interface IhcPurchaseMcpDependencies {
+  readonly serverVersion?: string | undefined
   readonly lookups: LookupUseCases
   readonly invoices: InvoiceUseCases
   readonly pdfs: PdfUseCases
@@ -24,7 +25,7 @@ const SERVER_INSTRUCTIONS = [
 
 export function createIhcPurchaseMcpServer(deps: IhcPurchaseMcpDependencies): McpServer {
   const server = new McpServer(
-    { name: 'ihc-purchase', version: '0.1.0' },
+    { name: 'ihc-purchase', version: deps.serverVersion ?? '0.1.0' },
     { instructions: SERVER_INSTRUCTIONS }
   )
 
