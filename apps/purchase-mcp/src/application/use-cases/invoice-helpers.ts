@@ -4,8 +4,9 @@ import type {
   PurchaseInvoiceInput,
   ValidationIssue
 } from '../../domain'
-import { checkPriceVarianceWarning, McpDomainError } from '../../domain'
+import { checkPriceVarianceWarning, computePreviewToken, McpDomainError } from '../../domain'
 import type { ErpItemOption, IErpGateway } from '../ports'
+import { extractMasterRows, mapInvoiceMasterRow } from './inspect-mappers'
 import type { CreateInvoiceInput, PreviewInvoiceResult, PreviewLineSummary } from './invoices'
 
 function needsItemHydration(line: InvoiceLineInput): boolean {
@@ -218,6 +219,41 @@ export function assertCreateGuards(input: CreateInvoiceInput): void {
       'Submission blocked: confirm must be true only after explicit user approval.',
       'Call ihc_preview_purchase_invoice, present the totals and warnings to the user, and ask for confirmation first.'
     )
+  }
+  if (input.previewToken.trim().length === 0) {
+    throw new McpDomainError(
+      'VALIDATION',
+      'Submission blocked: previewToken is required.',
+      'Call ihc_preview_purchase_invoice first and pass its returned previewToken after user approval.'
+    )
+  }
+}
+
+export function assertPreviewTokenMatches(invoice: PurchaseInvoice, previewToken: string): void {
+  const expected = computePreviewToken(invoice)
+  if (previewToken.trim() !== expected) {
+    throw new McpDomainError(
+      'VALIDATION',
+      'Invalid or stale previewToken: invoice payload does not match an approved preview.',
+      'Call ihc_preview_purchase_invoice with the exact invoice details, show the preview to the user for approval, and pass the returned previewToken.'
+    )
+  }
+}
+
+export async function fetchCreatedInvoiceNumber(
+  erp: IErpGateway,
+  invoiceId: number | null
+): Promise<number | null> {
+  if (!invoiceId || !erp.isConfigured) {
+    return null
+  }
+  try {
+    const raw = await erp.listRecentInvoices({ invoiceId })
+    const rows = extractMasterRows(raw).map(mapInvoiceMasterRow)
+    const matched = rows.find((row) => row.invoiceId === invoiceId) ?? rows[0]
+    return matched?.invoiceNumber ?? null
+  } catch {
+    return null
   }
 }
 

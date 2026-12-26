@@ -2,20 +2,7 @@ import { z } from 'zod'
 
 import { invoiceTotalsOutput } from './schemas'
 
-const sharedLineFields = {
-  itemId: z
-    .number()
-    .int()
-    .positive()
-    .nullable()
-    .optional()
-    .describe('ERP item ID from ihc_search_items'),
-  quantity: z.number().positive().optional().describe('Purchased quantity (> 0)'),
-  unitPrice: z
-    .number()
-    .min(0)
-    .optional()
-    .describe('Exact unit price printed on the paper invoice (before VAT/discounts)'),
+const optionalLineFields = {
   unitId: z
     .number()
     .int()
@@ -45,7 +32,15 @@ const sharedLineFields = {
   notes: z.string().optional().describe('Optional line note')
 }
 
-export const createLineInputSchema = z.object(sharedLineFields)
+export const createLineInputSchema = z.object({
+  itemId: z.number().int().positive().describe('ERP item ID from ihc_search_items'),
+  quantity: z.number().positive().describe('Purchased quantity (> 0)'),
+  unitPrice: z
+    .number()
+    .min(0)
+    .describe('Exact unit price printed on the paper invoice (before VAT/discounts)'),
+  ...optionalLineFields
+})
 
 export const updateLineInputSchema = z.object({
   lineId: z
@@ -58,17 +53,24 @@ export const updateLineInputSchema = z.object({
     .enum(['add', 'update', 'remove', 'keep'])
     .optional()
     .describe('Line action: add, update (with lineId), remove (with lineId), or keep'),
-  ...sharedLineFields
-})
-
-export const invoiceHeaderInputSchema = {
-  supplierId: z
+  itemId: z
     .number()
     .int()
     .positive()
     .nullable()
     .optional()
-    .describe('ERP supplier ID from ihc_search_suppliers'),
+    .describe('ERP item ID from ihc_search_items (omit only when action="remove")'),
+  quantity: z.number().positive().optional().describe('Purchased quantity (> 0)'),
+  unitPrice: z
+    .number()
+    .min(0)
+    .optional()
+    .describe('Exact unit price printed on the paper invoice (before VAT/discounts)'),
+  ...optionalLineFields
+})
+
+export const invoiceHeaderInputSchema = {
+  supplierId: z.number().int().positive().describe('ERP supplier ID from ihc_search_suppliers'),
   supplierInvoiceNumber: z.string().optional().describe('Paper supplier invoice reference number'),
   invoiceDate: z
     .string()
@@ -140,6 +142,7 @@ export const previewLineSummaryOutput = z.object({
 export const previewInvoiceOutput = z.object({
   isValid: z.boolean(),
   readyToSubmit: z.boolean(),
+  previewToken: z.string().nullable(),
   nextAction: z.string(),
   errors: z.array(validationIssueOutput),
   warnings: z.array(validationIssueOutput),
@@ -165,6 +168,7 @@ export const createInvoiceOutput = z.object({
   dryRun: z.boolean(),
   needsShortShelfLifeApproval: z.boolean(),
   invoiceId: z.number().int().nullable(),
+  invoiceNumber: z.number().int().nullable(),
   message: z.string(),
   nextAction: z.string(),
   formFieldCount: z.number().int().optional(),

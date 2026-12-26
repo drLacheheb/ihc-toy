@@ -6,6 +6,7 @@ export {
   recalculateInvoice,
   summarizeInvoiceTotals
 } from './calculator'
+export { computePreviewToken } from './preview-token'
 export {
   defaultInvoicePdfFilename,
   type InvoicePdfDocumentType,

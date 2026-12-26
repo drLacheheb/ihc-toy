@@ -47,6 +47,7 @@ describe('ERP Purchase MCP protocol surface', () => {
 
       const createTool = tools.find((tool) => tool.name === 'ihc_create_purchase_invoice')
       const createProps = Object.keys(createTool?.inputSchema.properties ?? {})
+      const createRequired = createTool?.inputSchema.required ?? []
       expect(createProps).not.toContain('createInventoryDoc')
       expect(createProps).not.toContain('boxFile')
       expect(createProps).not.toContain('runLiveChecks')
@@ -54,6 +55,9 @@ describe('ERP Purchase MCP protocol surface', () => {
       expect(createProps).toContain('invoiceSeries')
       expect(createProps).toContain('supplierInvoiceNumber')
       expect(createProps).toContain('dueDate')
+      expect(createRequired).toEqual(
+        expect.arrayContaining(['supplierId', 'lines', 'previewToken', 'confirm'])
+      )
       expect(tools.some((t) => t.name === 'ihc_search_suppliers')).toBe(true)
       expect(tools.some((t) => t.name === 'ihc_search_items')).toBe(true)
 
@@ -80,23 +84,35 @@ describe('ERP Purchase MCP protocol surface', () => {
         name: 'ihc_preview_purchase_invoice',
         arguments: invoiceArgs
       })
+      const previewData = preview.structuredContent as { previewToken?: string }
       expect(preview.structuredContent).toMatchObject({
         isValid: true,
         readyToSubmit: true,
         preview: { invoiceSeries: 1, supplierName: 'PharmaDist DZ' }
       })
+      expect(previewData.previewToken).toMatch(/^pv_[0-9a-f]{16}$/)
 
       const blocked = await client.callTool({
         name: 'ihc_create_purchase_invoice',
-        arguments: { ...invoiceArgs, confirm: false }
+        arguments: { ...invoiceArgs, previewToken: previewData.previewToken, confirm: false }
       })
       expect(blocked.isError).toBe(true)
 
+      const tampered = await client.callTool({
+        name: 'ihc_create_purchase_invoice',
+        arguments: { ...invoiceArgs, previewToken: 'pv_deadbeefdeadbeef', confirm: true }
+      })
+      expect(tampered.isError).toBe(true)
+
       const created = await client.callTool({
         name: 'ihc_create_purchase_invoice',
-        arguments: { ...invoiceArgs, confirm: true }
+        arguments: { ...invoiceArgs, previewToken: previewData.previewToken, confirm: true }
       })
-      expect(created.structuredContent).toMatchObject({ created: true, invoiceId: 9001 })
+      expect(created.structuredContent).toMatchObject({
+        created: true,
+        invoiceId: 9001,
+        invoiceNumber: 1599
+      })
 
       const updated = await client.callTool({
         name: 'ihc_update_purchase_invoice',

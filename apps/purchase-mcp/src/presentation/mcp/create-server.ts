@@ -20,7 +20,7 @@ const SERVER_INSTRUCTIONS = [
   '1. Resolve real ERP IDs first via ihc_search_suppliers and ihc_search_items. Never invent or guess IDs. If a search returns 0 matches, retry with shorter keywords or Arabic/Latin variations, or ask the user.',
   '2. Omit optional header/line IDs (invoiceSeries, warehouseId, currencyId, paymentTermId, unitId) unless the user explicitly asks to override them. IHC clinic defaults (invoiceSeries 1, Warehouse 144 Main Store, DZ, Cash) and item default units are applied automatically.',
   '3. Always use the exact unitPrice written on the paper invoice — do not alter unit prices to fix paper rounding.',
-  '4. Always call ihc_preview_purchase_invoice first, show a clear markdown table of header, lines, net total, and warnings, then STOP and wait for explicit user approval before calling ihc_create_purchase_invoice or ihc_update_purchase_invoice with confirm=true.',
+  '4. Always call ihc_preview_purchase_invoice first, show a clear markdown table of header, lines, net total, and warnings, then STOP and wait for explicit user approval before calling ihc_create_purchase_invoice (with confirm=true and the exact previewToken) or ihc_update_purchase_invoice (with confirm=true).',
   '5. When creating multiple invoices in a batch, call ihc_create_purchase_invoice ONE AT A TIME in chronological order so ERP invoice serial numbers stay sequential.',
   '6. After saving, offer to download the official PDF via ihc_download_invoice_pdf (language: ar, fr, or en).',
   '7. Before editing or deleting, inspect the invoice via ihc_inspect_invoices (mode="detail"). Only call ihc_delete_purchase_invoice on explicit user request.'

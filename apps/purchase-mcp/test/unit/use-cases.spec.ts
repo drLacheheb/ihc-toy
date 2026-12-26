@@ -120,29 +120,39 @@ describe('ERP application use cases', () => {
       netTotal: 1200
     })
     expect(minimalPreview.nextAction).toContain('STOP')
+    expect(minimalPreview.previewToken).toMatch(/^pv_[0-9a-f]{16}$/)
 
     const dupReport = await invoices.previewInvoice(sampleInvoiceInput('DUP-001'))
     expect(dupReport.isValid).toBe(false)
+    expect(dupReport.previewToken).toBeNull()
     expect(dupReport.errors.some((e) => e.code === 'duplicate_supplier_invoice')).toBe(true)
     expect(dupReport.warnings.some((w) => w.code === 'price_variance')).toBe(true)
     expect(dupReport.warnings.some((w) => w.code === 'short_shelf_life')).toBe(true)
 
     const validInput = sampleInvoiceInput('FAC-2026-999')
-    const firstAttempt = await invoices.createInvoice({ ...validInput, confirm: true })
+    const validPreview = await invoices.previewInvoice(validInput)
+    const token = validPreview.previewToken ?? ''
+    const firstAttempt = await invoices.createInvoice({
+      ...validInput,
+      previewToken: token,
+      confirm: true
+    })
     expect(firstAttempt.needsShortShelfLifeApproval).toBe(true)
     expect(firstAttempt.created).toBe(false)
 
     const finalSubmit = await invoices.createInvoice({
       ...validInput,
+      previewToken: token,
       confirm: true,
       allowShortShelfLife: true
     })
     expect(finalSubmit.created).toBe(true)
     expect(finalSubmit.invoiceId).toBe(9001)
+    expect(finalSubmit.invoiceNumber).toBe(1599)
     expect(erp.submittedInvoices).toHaveLength(1)
   })
 
-  it('blocks unconfirmed submits and supports dry-run mode without posting to live ERP', async () => {
+  it('blocks unconfirmed or stale-token submits and supports dry-run mode', async () => {
     const { erp, invoices } = setupUseCases()
     erp.dryRun = true
 
@@ -151,13 +161,19 @@ describe('ERP application use cases', () => {
       supplierInvoiceNumber: 'DRY-1',
       lines: [{ itemId: 3002, itemName: 'Sterile Gauze', unitId: 1, quantity: 2, unitPrice: 400 }]
     }
-    await expect(invoices.createInvoice({ ...input, confirm: false })).rejects.toThrow(
-      /confirm must be true/
-    )
+    const preview = await invoices.previewInvoice(input)
+    const token = preview.previewToken ?? ''
+    await expect(
+      invoices.createInvoice({ ...input, previewToken: token, confirm: false })
+    ).rejects.toThrow(/confirm must be true/)
+    await expect(
+      invoices.createInvoice({ ...input, previewToken: 'pv_0000000000000000', confirm: true })
+    ).rejects.toThrow(/Invalid or stale previewToken/)
 
-    const res = await invoices.createInvoice({ ...input, confirm: true })
+    const res = await invoices.createInvoice({ ...input, previewToken: token, confirm: true })
     expect(res.dryRun).toBe(true)
     expect(res.created).toBe(false)
+    expect(res.invoiceNumber).toBeNull()
     expect(erp.submittedInvoices).toHaveLength(0)
   })
 

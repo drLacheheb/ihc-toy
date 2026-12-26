@@ -166,13 +166,15 @@ export class FakeErpGateway implements IErpGateway {
     return Promise.resolve({ isUnique: true, message: '' })
   }
 
-  listRecentInvoices(_query: ListRecentInvoicesQuery): Promise<Record<string, unknown>> {
+  listRecentInvoices(query: ListRecentInvoicesQuery): Promise<Record<string, unknown>> {
+    const id = query.invoiceId === 9001 ? 9001 : 8471
+    const invNum = id === 9001 ? 1599 : 1598
     return Promise.resolve({
       Success: true,
       MiniMasters: [
         {
-          Id: 8471,
-          InvceNum: 1598,
+          Id: id,
+          InvceNum: invNum,
           BF: 1,
           SupN: 'PharmaDist DZ',
           SupplierInv: 'FAC-100',

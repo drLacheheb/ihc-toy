@@ -30,6 +30,11 @@ const previewInvoiceInputSchema = {
 const createInvoiceInputSchema = {
   ...invoiceHeaderInputSchema,
   lines: z.array(createLineInputSchema).min(1).describe('One or more invoice line items'),
+  previewToken: z
+    .string()
+    .trim()
+    .min(1)
+    .describe('Exact previewToken returned by ihc_preview_purchase_invoice for these details'),
   confirm: z
     .boolean()
     .describe('Must be true ONLY after showing preview totals and getting explicit user approval'),
@@ -62,8 +67,8 @@ function registerPreviewInvoice(server: McpServer, invoices: InvoiceUseCases): v
     {
       title: 'Validate and Preview Purchase Invoice',
       description: [
-        'Read-only preview: applies clinic defaults (invoiceSeries 1, Main Store 144, DZ, Cash), auto-fills missing item units and names from ERP, calculates exact totals, and checks duplicate invoice numbers, expiry rules, and >25% price anomalies.',
-        'Always call this first, show the preview table to the user, and wait for approval before calling ihc_create_purchase_invoice.'
+        'Read-only preview: applies clinic defaults (invoiceSeries 1, Main Store 144, DZ, Cash), auto-fills missing item units and names from ERP, calculates exact totals, checks duplicate invoice numbers, expiry rules, and >25% price anomalies, and returns a previewToken when valid.',
+        'Always call this first, show the preview table to the user, and wait for approval before calling ihc_create_purchase_invoice with the returned previewToken.'
       ].join(' '),
       inputSchema: previewInvoiceInputSchema,
       outputSchema: previewInvoiceOutput,
@@ -79,9 +84,9 @@ function registerCreateInvoice(server: McpServer, invoices: InvoiceUseCases): vo
     {
       title: 'Create Accounting Purchase Invoice',
       description: [
-        'Create a new accounting Purchase Invoice in ERP (does NOT touch warehouse stock).',
+        'Create a new accounting Purchase Invoice in ERP (does NOT touch warehouse stock) and return both invoiceId and ERP invoiceNumber.',
         'Applies clinic defaults (invoiceSeries 1, Main Store 144) and auto-fills missing item units automatically.',
-        'ALWAYS preview via ihc_preview_purchase_invoice and get explicit user approval before calling with confirm=true. For batches, submit one invoice at a time.'
+        'ALWAYS preview via ihc_preview_purchase_invoice and get explicit user approval before calling with confirm=true and the exact previewToken. For batches, submit one invoice at a time.'
       ].join(' '),
       inputSchema: createInvoiceInputSchema,
       outputSchema: createInvoiceOutput,

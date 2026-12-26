@@ -5,6 +5,7 @@ import {
   buildPurchaseInvoiceFormBody,
   buildPurchaseInvoiceFormPairs,
   calculateLineAmounts,
+  computePreviewToken,
   DEFAULT_CLINIC_IDS,
   isoToDmy,
   normalizeIsoDate,
@@ -162,6 +163,26 @@ describe('ERP domain rules', () => {
     expect(body.get('models[1].Status')).toBe('deleted')
     expect(body.get('models[2].Id')).toBe('0')
     expect(body.get('models[2].Status')).toBe('newRow')
+  })
+
+  it('computes deterministic preview tokens that change when invoice amounts change', () => {
+    const first = sampleInvoice()
+    const tokenA = computePreviewToken(first)
+    const tokenB = computePreviewToken(sampleInvoice())
+    expect(tokenA).toMatch(/^pv_[0-9a-f]{16}$/)
+    expect(tokenA).toBe(tokenB)
+
+    const altered = buildPurchaseInvoice(
+      {
+        supplierId: 42,
+        supplierInvoiceNumber: 'FAC-2026-0099',
+        invoiceDate: '2026-12-24',
+        dueDate: '2027-01-23',
+        lines: [{ itemId: 3001, unitId: 1, quantity: 20, unitPrice: 351, vatPercent: 9 }]
+      },
+      DEFAULT_CLINIC_IDS
+    )
+    expect(computePreviewToken(altered)).not.toBe(tokenA)
   })
 
   it.each([

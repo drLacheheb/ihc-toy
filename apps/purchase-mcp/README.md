@@ -73,7 +73,7 @@ gh release create v0.1.0 --title "v0.1.0" --generate-notes
 ### Tools (10 namespaced `ihc_*` tools with `outputSchema` & `structuredContent`)
 
 - **Live Lookups (Read-Only):** `ihc_check_connection`, `ihc_search_suppliers` (substring + Arabic variants), `ihc_search_items` (substring + Arabic variants), `ihc_lookup_reference_data`, `ihc_inspect_invoices` (paginated clean summaries & line details)
-- **Validation & Guarded Accounting Mutations:** `ihc_preview_purchase_invoice` (`readOnlyHint: true`, auto-hydrates default units & clinic defaults `invoiceSeries 1` / Main Store `144`), `ihc_create_purchase_invoice` (accounting-only; never touches warehouse stock), `ihc_update_purchase_invoice`, `ihc_delete_purchase_invoice` (`destructiveHint: true`)
+- **Validation & Guarded Accounting Mutations:** `ihc_preview_purchase_invoice` (`readOnlyHint: true`, auto-hydrates default units & clinic defaults `invoiceSeries 1` / Main Store `144` and issues a stateless `previewToken`), `ihc_create_purchase_invoice` (requires `previewToken` + `confirm=true`, accounting-only, returns `invoiceId` & `invoiceNumber`), `ihc_update_purchase_invoice`, `ihc_delete_purchase_invoice` (`destructiveHint: true`)
 - **PDF Downloads (`fr` / `ar` / `en`):** `ihc_download_invoice_pdf` (downloads official Purchase Invoice PDF by default, or linked inventory receipt PDF, after verifying `%PDF-` magic bytes)
 
 ### Resource

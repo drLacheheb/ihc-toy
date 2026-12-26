@@ -8,6 +8,7 @@ import type {
 import {
   buildPurchaseInvoice,
   buildPurchaseInvoiceFormPairs,
+  computePreviewToken,
   McpDomainError,
   summarizeInvoiceTotals,
   validateInvoiceLocally
@@ -16,7 +17,9 @@ import type { IErpGateway } from '../ports'
 import {
   assertCreateGuards,
   assertNoValidationErrors,
+  assertPreviewTokenMatches,
   buildValidationPreview,
+  fetchCreatedInvoiceNumber,
   hydrateInvoiceInput,
   runLiveValidationChecks
 } from './invoice-helpers'
@@ -54,6 +57,7 @@ export interface PreviewLineSummary {
 export interface PreviewInvoiceResult {
   readonly isValid: boolean
   readonly readyToSubmit: boolean
+  readonly previewToken: string | null
   readonly nextAction: string
   readonly errors: ValidationIssue[]
   readonly warnings: ValidationIssue[]
@@ -75,6 +79,7 @@ export interface PreviewInvoiceResult {
 }
 
 export interface CreateInvoiceInput extends PurchaseInvoiceInput {
+  readonly previewToken: string
   readonly confirm: boolean
   readonly allowShortShelfLife?: boolean | undefined
 }
@@ -84,6 +89,7 @@ export interface CreateInvoiceResult {
   readonly dryRun: boolean
   readonly needsShortShelfLifeApproval: boolean
   readonly invoiceId: number | null
+  readonly invoiceNumber: number | null
   readonly message: string
   readonly nextAction: string
   readonly formFieldCount?: number | undefined
@@ -135,8 +141,9 @@ async function executePreview(
   return {
     isValid,
     readyToSubmit: isValid,
+    previewToken: isValid ? computePreviewToken(invoice) : null,
     nextAction: isValid
-      ? 'Show a clear markdown table of the header, lines, totals, and any warnings to the user. STOP and wait for explicit approval before calling ihc_create_purchase_invoice with confirm=true.'
+      ? 'Show a clear markdown table of the header, lines, totals, and any warnings to the user. STOP and wait for explicit approval before calling ihc_create_purchase_invoice with confirm=true and this exact previewToken.'
       : 'Fix the listed errors (use ihc_search_suppliers or ihc_search_items to resolve missing IDs) and call ihc_preview_purchase_invoice again.',
     errors,
     warnings,
@@ -160,6 +167,7 @@ function buildDryRunResult(
     dryRun: true,
     needsShortShelfLifeApproval: false,
     invoiceId: null,
+    invoiceNumber: null,
     message: 'ERP_DRY_RUN=true: validated and serialized payload without posting to live ERP.',
     nextAction:
       'Report the dry-run validation result to the user. Set ERP_DRY_RUN=false in MCP config and reload to submit live invoices.',
@@ -180,9 +188,10 @@ function buildExpiryOverrideResult(
     dryRun: false,
     needsShortShelfLifeApproval: true,
     invoiceId: null,
+    invoiceNumber: null,
     message,
     nextAction:
-      'Show the ERP short shelf-life warning to the user and retry with allowShortShelfLife=true only if they approve.',
+      'Show the ERP short shelf-life warning to the user and retry with allowShortShelfLife=true and the same previewToken only if they approve.',
     warnings,
     totals: summarizeInvoiceTotals(invoice.totals)
   }
@@ -197,6 +206,7 @@ async function executeCreate(
   const invoice = buildPurchaseInvoice(hydrated, deps.defaults)
   const { errors, warnings } = await validateInvoice(deps, invoice)
   assertNoValidationErrors(errors)
+  assertPreviewTokenMatches(invoice, input.previewToken)
   const continueToSave = input.allowShortShelfLife ?? false
   if (deps.erp.dryRun) {
     return buildDryRunResult(invoice, deps.erp.baseUrl, { continueToSave, warnings })
@@ -212,14 +222,16 @@ async function executeCreate(
       'Fix the reported issue, re-run ihc_preview_purchase_invoice, and retry.'
     )
   }
+  const invoiceNumber = await fetchCreatedInvoiceNumber(deps.erp, res.transId)
   return {
     created: true,
     dryRun: false,
     needsShortShelfLifeApproval: false,
     invoiceId: res.transId,
+    invoiceNumber,
     message: res.message,
     nextAction:
-      'Report the invoiceId and ERP document number to the user, and offer to download the official PDF via ihc_download_invoice_pdf (language: ar, fr, or en).',
+      'Report the invoiceId and invoiceNumber to the user, and offer to download the official PDF via ihc_download_invoice_pdf (language: ar, fr, or en).',
     warnings,
     totals: summarizeInvoiceTotals(invoice.totals)
   }
