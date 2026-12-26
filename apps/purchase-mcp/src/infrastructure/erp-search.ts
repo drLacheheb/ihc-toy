@@ -7,6 +7,7 @@ import { mapItemOption, mapSupplierOption } from './purchase-mappers'
 
 const ITEM_SEARCH_PAGE_SIZE = 25
 const SUPPLIER_SEARCH_LIMIT = 50
+const MAX_SEARCH_TOKENS = 5
 const ARABIC_CHAR_RE = /[\u0600-\u06FF]/
 
 const flexStr = z
@@ -84,6 +85,24 @@ function sanitizeKendoValue(text: string): string {
   return text.replace(/['~]/g, '').trim()
 }
 
+function splitSearchTokens(raw: string): string[] {
+  return raw
+    .trim()
+    .split(/\s+/)
+    .filter((token) => token.length > 0)
+    .slice(0, MAX_SEARCH_TOKENS)
+}
+
+function buildTokenClause(token: string): string {
+  const variants = buildArabicSearchVariants(token)
+  const orParts = variants.flatMap((v) => [
+    `NameL~contains~'${v}'`,
+    `NameA~contains~'${v}'`,
+    `Code~contains~'${v}'`
+  ])
+  return `(${orParts.join('~or~')})`
+}
+
 export function buildSelectItemsFilter(query: SearchItemsQuery): string {
   const clauses: string[] = ['IsPurchasable~eq~true']
   if (query.onlyServiceItems && !query.onlyInventoryItems) {
@@ -92,14 +111,8 @@ export function buildSelectItemsFilter(query: SearchItemsQuery): string {
     clauses.push('IsService~neq~true')
   }
   const clean = sanitizeKendoValue(query.text ?? '')
-  if (clean.length > 0) {
-    const variants = buildArabicSearchVariants(clean)
-    const orParts = variants.flatMap((v) => [
-      `NameL~contains~'${v}'`,
-      `NameA~contains~'${v}'`,
-      `Code~contains~'${v}'`
-    ])
-    clauses.push(`(${orParts.join('~or~')})`)
+  for (const token of splitSearchTokens(clean)) {
+    clauses.push(buildTokenClause(token))
   }
   return clauses.join('~and~')
 }
@@ -144,6 +157,36 @@ function mapSelectItemRow(raw: unknown): ErpItemOption {
   }
 }
 
+function normalizeForMatch(value: string): string {
+  return value.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه')
+}
+
+async function fetchSupplierVariants(
+  session: ErpHttpSession,
+  term: string
+): Promise<ErpSupplierOption[]> {
+  const variants = buildArabicSearchVariants(term)
+  const queries = variants.length > 0 ? variants : ['']
+  const seen = new Map<number, ErpSupplierOption>()
+  for (const variant of queries) {
+    const raw = await session.requestJson({
+      method: 'GET',
+      path: '/Contact/ContactsSupplierAll',
+      params: { text: variant },
+      context: 'Contact/ContactsSupplierAll'
+    })
+    for (const supplier of asArray(raw).map(mapSupplierOption)) {
+      if (!seen.has(supplier.id)) {
+        seen.set(supplier.id, supplier)
+      }
+      if (seen.size >= SUPPLIER_SEARCH_LIMIT) {
+        return [...seen.values()]
+      }
+    }
+  }
+  return [...seen.values()]
+}
+
 export async function searchErpSuppliers(
   session: ErpHttpSession,
   query: { readonly text?: string | undefined; readonly contactId?: number | undefined }
@@ -157,26 +200,18 @@ export async function searchErpSuppliers(
     })
     return asArray(raw).map(mapSupplierOption)
   }
-  const variants = buildArabicSearchVariants(query.text ?? '')
-  const queries = variants.length > 0 ? variants : ['']
-  const seen = new Map<number, ErpSupplierOption>()
-  for (const term of queries) {
-    const raw = await session.requestJson({
-      method: 'GET',
-      path: '/Contact/ContactsSupplierAll',
-      params: { text: term },
-      context: 'Contact/ContactsSupplierAll'
-    })
-    for (const supplier of asArray(raw).map(mapSupplierOption)) {
-      if (!seen.has(supplier.id)) {
-        seen.set(supplier.id, supplier)
-      }
-      if (seen.size >= SUPPLIER_SEARCH_LIMIT) {
-        return [...seen.values()]
-      }
-    }
+  const direct = await fetchSupplierVariants(session, query.text ?? '')
+  const tokens = splitSearchTokens(query.text ?? '')
+  if (direct.length > 0 || tokens.length <= 1) {
+    return direct
   }
-  return [...seen.values()]
+  const longest = [...tokens].sort((a, b) => b.length - a.length)[0] ?? ''
+  const candidates = await fetchSupplierVariants(session, longest)
+  const normalizedTokens = tokens.map(normalizeForMatch)
+  return candidates.filter((s) => {
+    const haystack = normalizeForMatch(`${s.name} ${s.code} ${s.organization}`)
+    return normalizedTokens.every((t) => haystack.includes(t))
+  })
 }
 
 async function searchWarehouseItems(

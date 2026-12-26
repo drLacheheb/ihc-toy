@@ -62,9 +62,10 @@ function routeSearchRequest(url: URL, init: RequestInit | undefined): Response {
   }
   if (url.pathname === '/Contact/ContactsSupplierAll') {
     const text = url.searchParams.get('text') ?? ''
-    const rows = text.includes('اميره')
-      ? [{ Id: 591, Name: 'شركة اميره', Code: 'MF074', Organization: '---' }]
-      : []
+    const rows =
+      text === 'اميره'
+        ? [{ Id: 591, Name: 'شركة اميره للتوزيع', Code: 'MF074', Organization: '---' }]
+        : []
     return jsonResponse(rows)
   }
   if (url.pathname === '/Item/SelectItems') {
@@ -100,9 +101,13 @@ describe('ERP substring and Arabic search', () => {
 
     const serviceFilter = buildSelectItemsFilter({ onlyServiceItems: true })
     expect(serviceFilter).toBe('IsPurchasable~eq~true~and~IsService~eq~true')
+
+    const multiTokenFilter = buildSelectItemsFilter({ text: 'اميرة 22ل' })
+    expect(multiTokenFilter).toContain("NameL~contains~'اميره'")
+    expect(multiTokenFilter).toContain("~and~(NameL~contains~'22ل'")
   })
 
-  it('searches suppliers with Arabic variants, items via SelectItems, and warehouse filters', async () => {
+  it('searches suppliers with Arabic variants, multi-word fallback, and warehouse filters', async () => {
     const stub = createSearchStubFetch()
     const gw = new HttpErpGateway({
       baseUrl: 'http://mock-erp.local:800',
@@ -114,6 +119,10 @@ describe('ERP substring and Arabic search', () => {
     const suppliers = await gw.searchSuppliers({ text: 'اميرة' })
     expect(suppliers).toHaveLength(1)
     expect(suppliers[0]?.id).toBe(591)
+
+    const multiWordSuppliers = await gw.searchSuppliers({ text: 'شركة اميرة' })
+    expect(multiWordSuppliers).toHaveLength(1)
+    expect(multiWordSuppliers[0]?.id).toBe(591)
 
     const items = await gw.searchItems({ text: 'اميرة' })
     expect(items).toHaveLength(1)
