@@ -1,6 +1,6 @@
 import { normalizeIsoDate, todayIsoDate } from '@ihc/erp-core'
 
-import { calculateLineAmounts, type CalculationPolicy, recalculateInvoice } from './calculator'
+import { calculateLineAmounts, recalculateInvoice } from './calculator'
 import type {
   ClinicDefaults,
   InvoiceLineAction,
@@ -14,13 +14,7 @@ const ZERO_TOTALS = {
   lineCount: 0,
   totalInvoice: 0,
   totalCashDiscount: 0,
-  totalSeasonalDiscount: 0,
-  totalQuantityDiscount: 0,
-  totalSpecialDiscount: 0,
-  totalDiscounts: 0,
   totalSalesTax: 0,
-  totalAddRatioTax: 0,
-  totalWithholdTax: 0,
   invoiceNet: 0,
   invoiceTotalEquivalent: 0,
   invoiceNetEquivalent: 0
@@ -37,10 +31,6 @@ function nullableId(
   return value === undefined ? fallback : value
 }
 
-function numOrZero(value: number | undefined): number {
-  return value ?? 0
-}
-
 function resolveLineAction(input: InvoiceLineInput, lineId: number): InvoiceLineAction {
   if (input.action !== undefined) {
     return input.action
@@ -48,8 +38,12 @@ function resolveLineAction(input: InvoiceLineInput, lineId: number): InvoiceLine
   return lineId > 0 ? 'update' : 'add'
 }
 
-function buildLineIdentity(input: InvoiceLineInput, lineNumber: number) {
-  const lineId = numOrZero(input.lineId)
+function buildLine(
+  input: InvoiceLineInput,
+  lineNumber: number,
+  currencyRate: number
+): PurchaseInvoiceLine {
+  const lineId = input.lineId ?? 0
   return {
     lineNumber,
     lineId,
@@ -65,49 +59,18 @@ function buildLineIdentity(input: InvoiceLineInput, lineNumber: number) {
     warehouseId: nullableId(input.warehouseId),
     warehouseName: trimStr(input.warehouseName),
     recipientId: nullableId(input.recipientId),
-    recipientName: trimStr(input.recipientName)
-  }
-}
-
-function buildLinePricing(input: InvoiceLineInput) {
-  return {
-    quantity: numOrZero(input.quantity),
-    unitPrice: numOrZero(input.unitPrice),
+    recipientName: trimStr(input.recipientName),
+    quantity: input.quantity ?? 0,
+    unitPrice: input.unitPrice ?? 0,
     lastUnitPrice: nullableId(input.lastUnitPrice),
     unitRetailPrice: nullableId(input.unitRetailPrice),
-    discountPercent: numOrZero(input.discountPercent),
-    seasonalDiscountPercent: numOrZero(input.seasonalDiscountPercent),
-    quantityDiscountPercent: numOrZero(input.quantityDiscountPercent),
-    specialDiscountPercent: numOrZero(input.specialDiscountPercent),
-    vatPercent: numOrZero(input.vatPercent),
-    addRatioTaxPercent: numOrZero(input.addRatioTaxPercent),
-    withholdTaxPercent: numOrZero(input.withholdTaxPercent)
-  }
-}
-
-function buildLineTracking(input: InvoiceLineInput) {
-  return {
+    discountPercent: input.discountPercent ?? 0,
+    vatPercent: input.vatPercent ?? 0,
     batch: trimStr(input.batch),
     lot: trimStr(input.lot),
     expiryDate: normalizeIsoDate(input.expiryDate),
-    bonusQuantity: nullableId(input.bonusQuantity),
-    quantityBeforeBonus: nullableId(input.quantityBeforeBonus),
-    quantityBonusPercent: nullableId(input.quantityBonusPercent),
-    poDetailId: nullableId(input.poDetailId),
-    notes: trimStr(input.notes)
-  }
-}
-
-function buildLine(
-  input: InvoiceLineInput,
-  lineNumber: number,
-  policy: CalculationPolicy
-): PurchaseInvoiceLine {
-  return {
-    ...buildLineIdentity(input, lineNumber),
-    ...buildLinePricing(input),
-    ...buildLineTracking(input),
-    computed: calculateLineAmounts(input, policy)
+    notes: trimStr(input.notes),
+    computed: calculateLineAmounts(input, currencyRate)
   }
 }
 
@@ -125,16 +88,14 @@ function buildHeaderIdentity(
     purchaseAgentId: input.purchaseAgentId ?? d.purchaseAgentId,
     invoiceDate: normalizeIsoDate(input.invoiceDate) ?? todayIsoDate(referenceDate),
     dueDate: normalizeIsoDate(input.dueDate),
-    invoiceNumber: numOrZero(input.invoiceNumber),
+    invoiceNumber: input.invoiceNumber ?? 0,
     invoiceSeries: input.invoiceSeries ?? d.invoiceSeries
   }
 }
 
-function buildHeaderDocumentsAndOrg(input: PurchaseInvoiceInput, d: ClinicDefaults) {
+function buildHeaderOrgAndCurrency(input: PurchaseInvoiceInput, d: ClinicDefaults) {
   return {
     supplierInvoiceNumber: trimStr(input.supplierInvoiceNumber),
-    specialNumber: trimStr(input.specialNumber),
-    boxNumber: trimStr(input.boxNumber),
     purchaseOrderNumber: trimStr(input.purchaseOrderNumber),
     paymentTermId: nullableId(input.paymentTermId, d.paymentTermId),
     integrationId: nullableId(input.integrationId, d.integrationId),
@@ -142,34 +103,10 @@ function buildHeaderDocumentsAndOrg(input: PurchaseInvoiceInput, d: ClinicDefaul
     warehouseId: nullableId(input.warehouseId, d.warehouseId),
     warehouseName: trimStr(input.warehouseName),
     recipientId: nullableId(input.recipientId, d.recipientId),
-    recipientName: trimStr(input.recipientName)
-  }
-}
-
-function buildHeaderCurrencyAndPolicy(input: PurchaseInvoiceInput, d: ClinicDefaults) {
-  return {
+    recipientName: trimStr(input.recipientName),
     currencyId: input.currencyId ?? d.currencyId,
     currencyRate: input.currencyRate ?? d.currencyRate,
     mainCurrencyRate: input.mainCurrencyRate ?? d.mainCurrencyRate,
-    pricelistId: nullableId(input.pricelistId),
-    contractId: nullableId(input.contractId),
-    assignToId: nullableId(input.assignToId),
-    glJournalId: nullableId(input.glJournalId),
-    cumulativeDiscount: input.cumulativeDiscount ?? d.cumulativeDiscount,
-    salesTaxAfterDiscount: input.salesTaxAfterDiscount ?? d.salesTaxAfterDiscount,
-    withholdTaxAfterDiscount: input.withholdTaxAfterDiscount ?? d.withholdTaxAfterDiscount
-  }
-}
-
-function buildHeaderPercents(input: PurchaseInvoiceInput) {
-  return {
-    headerCashDiscountPercent: numOrZero(input.headerCashDiscountPercent),
-    headerSeasonalDiscountPercent: numOrZero(input.headerSeasonalDiscountPercent),
-    headerQuantityDiscountPercent: numOrZero(input.headerQuantityDiscountPercent),
-    headerSpecialDiscountPercent: numOrZero(input.headerSpecialDiscountPercent),
-    headerSalesTaxPercent: numOrZero(input.headerSalesTaxPercent),
-    headerAddRatioTaxPercent: numOrZero(input.headerAddRatioTaxPercent),
-    headerWithholdTaxPercent: numOrZero(input.headerWithholdTaxPercent),
     notes: trimStr(input.notes)
   }
 }
@@ -180,21 +117,11 @@ export function buildPurchaseInvoice(
   referenceDate?: Date
 ): PurchaseInvoice {
   const identity = buildHeaderIdentity(input, defaults, referenceDate)
-  const org = buildHeaderDocumentsAndOrg(input, defaults)
-  const rates = buildHeaderCurrencyAndPolicy(input, defaults)
-  const percents = buildHeaderPercents(input)
-  const policy: CalculationPolicy = {
-    cumulativeDiscount: rates.cumulativeDiscount,
-    salesTaxAfterDiscount: rates.salesTaxAfterDiscount,
-    withholdTaxAfterDiscount: rates.withholdTaxAfterDiscount,
-    currencyRate: rates.currencyRate
-  }
-  const lines = input.lines.map((line, index) => buildLine(line, index + 1, policy))
+  const org = buildHeaderOrgAndCurrency(input, defaults)
+  const lines = input.lines.map((line, index) => buildLine(line, index + 1, org.currencyRate))
   return recalculateInvoice({
     ...identity,
     ...org,
-    ...rates,
-    ...percents,
     lines,
     totals: ZERO_TOTALS
   })

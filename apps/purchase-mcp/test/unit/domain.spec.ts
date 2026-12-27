@@ -50,53 +50,62 @@ function sampleInvoice(): PurchaseInvoice {
 }
 
 describe('ERP domain rules', () => {
-  it('computes non-cumulative discounts with tax after discount', () => {
-    const res = calculateLineAmounts(
-      {
-        quantity: 10,
-        unitPrice: 100,
-        discountPercent: 10,
-        seasonalDiscountPercent: 5,
-        vatPercent: 19,
-        withholdTaxPercent: 2
-      },
-      {
-        cumulativeDiscount: false,
-        salesTaxAfterDiscount: true,
-        withholdTaxAfterDiscount: true,
-        currencyRate: 1
-      }
-    )
-    expect(res.totalPrice).toBe(1000)
-    expect(res.cashDiscount).toBe(100)
-    expect(res.seasonalDiscount).toBe(50)
-    expect(res.salesTax).toBe(161.5)
-    expect(res.withholdTax).toBe(17)
-    expect(res.net).toBe(994.5)
-  })
-
-  it('computes cumulative discounts with tax before discount and currency rate', () => {
-    const res = calculateLineAmounts(
-      {
-        quantity: 10,
-        unitPrice: 100,
-        discountPercent: 10,
-        seasonalDiscountPercent: 10,
-        vatPercent: 19
-      },
-      {
-        cumulativeDiscount: true,
-        salesTaxAfterDiscount: false,
-        withholdTaxAfterDiscount: false,
-        currencyRate: 1.5
-      }
-    )
-    expect(res.cashDiscount).toBe(100)
-    expect(res.seasonalDiscount).toBe(90)
-    expect(res.salesTax).toBe(190)
-    expect(res.net).toBe(1000)
-    expect(res.netEquivalent).toBe(1500)
-  })
+  it.each([
+    {
+      quantity: 10,
+      unitPrice: 100,
+      discountPercent: 10,
+      vatPercent: 19,
+      currencyRate: 1,
+      totalPrice: 1000,
+      cashDiscount: 100,
+      salesTax: 171,
+      net: 1071,
+      netEquivalent: 1071
+    },
+    {
+      quantity: 10,
+      unitPrice: 100,
+      discountPercent: 0,
+      vatPercent: 9,
+      currencyRate: 1.5,
+      totalPrice: 1000,
+      cashDiscount: 0,
+      salesTax: 90,
+      net: 1090,
+      netEquivalent: 1635
+    },
+    {
+      quantity: 3,
+      unitPrice: 420,
+      discountPercent: 0,
+      vatPercent: 0,
+      currencyRate: 1,
+      totalPrice: 1260,
+      cashDiscount: 0,
+      salesTax: 0,
+      net: 1260,
+      netEquivalent: 1260
+    }
+  ])(
+    'computes line totals for discount=$discountPercent% vat=$vatPercent% rate=$currencyRate',
+    (c) => {
+      const res = calculateLineAmounts(
+        {
+          quantity: c.quantity,
+          unitPrice: c.unitPrice,
+          discountPercent: c.discountPercent,
+          vatPercent: c.vatPercent
+        },
+        c.currencyRate
+      )
+      expect(res.totalPrice).toBe(c.totalPrice)
+      expect(res.cashDiscount).toBe(c.cashDiscount)
+      expect(res.salesTax).toBe(c.salesTax)
+      expect(res.net).toBe(c.net)
+      expect(res.netEquivalent).toBe(c.netEquivalent)
+    }
+  )
 
   it('encodes nested dot-notation payload with dd/MM/yyyy dates and zero duplicate keys', () => {
     const dotEncoded = serializeNestedForm({
@@ -165,7 +174,7 @@ describe('ERP domain rules', () => {
     expect(body.get('models[2].Status')).toBe('newRow')
   })
 
-  it('computes deterministic preview tokens that change when invoice amounts change', () => {
+  it('computes deterministic SHA-256 preview tokens that change when invoice amounts change', () => {
     const first = sampleInvoice()
     const tokenA = computePreviewToken(first)
     const tokenB = computePreviewToken(sampleInvoice())
@@ -184,94 +193,4 @@ describe('ERP domain rules', () => {
     )
     expect(computePreviewToken(altered)).not.toBe(tokenA)
   })
-
-  it.each([
-    {
-      cumulative: false,
-      salesAfter: true,
-      withholdAfter: true,
-      salesTax: 161.5,
-      withholdTax: 17,
-      net: 994.5
-    },
-    {
-      cumulative: false,
-      salesAfter: false,
-      withholdAfter: false,
-      salesTax: 190,
-      withholdTax: 20,
-      net: 1020
-    },
-    {
-      cumulative: false,
-      salesAfter: true,
-      withholdAfter: false,
-      salesTax: 161.5,
-      withholdTax: 20,
-      net: 991.5
-    },
-    {
-      cumulative: false,
-      salesAfter: false,
-      withholdAfter: true,
-      salesTax: 190,
-      withholdTax: 17,
-      net: 1023
-    },
-    {
-      cumulative: true,
-      salesAfter: true,
-      withholdAfter: true,
-      salesTax: 162.45,
-      withholdTax: 17.1,
-      net: 1000.35
-    },
-    {
-      cumulative: true,
-      salesAfter: false,
-      withholdAfter: false,
-      salesTax: 190,
-      withholdTax: 20,
-      net: 1025
-    },
-    {
-      cumulative: true,
-      salesAfter: true,
-      withholdAfter: false,
-      salesTax: 162.45,
-      withholdTax: 20,
-      net: 997.45
-    },
-    {
-      cumulative: true,
-      salesAfter: false,
-      withholdAfter: true,
-      salesTax: 190,
-      withholdTax: 17.1,
-      net: 1027.9
-    }
-  ])(
-    'matches ERP net math for cumulative=$cumulative salesAfter=$salesAfter withholdAfter=$withholdAfter',
-    (c) => {
-      const res = calculateLineAmounts(
-        {
-          quantity: 10,
-          unitPrice: 100,
-          discountPercent: 10,
-          seasonalDiscountPercent: 5,
-          vatPercent: 19,
-          withholdTaxPercent: 2
-        },
-        {
-          cumulativeDiscount: c.cumulative,
-          salesTaxAfterDiscount: c.salesAfter,
-          withholdTaxAfterDiscount: c.withholdAfter,
-          currencyRate: 1
-        }
-      )
-      expect(res.salesTax).toBe(c.salesTax)
-      expect(res.withholdTax).toBe(c.withholdTax)
-      expect(res.net).toBe(c.net)
-    }
-  )
 })

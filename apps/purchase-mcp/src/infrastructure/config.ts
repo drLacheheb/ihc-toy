@@ -1,10 +1,4 @@
-import {
-  type BaseErpConfig,
-  envBool,
-  envFloat,
-  envInt,
-  readBaseErpConfig
-} from '@ihc/erp-core/config'
+import { type BaseErpConfig, envFloat, envInt, readBaseErpConfig } from '@ihc/erp-core/config'
 
 import {
   type ClinicDefaults,
@@ -44,18 +38,7 @@ function readDefaults(env: NodeJS.ProcessEnv): ClinicDefaults {
       env,
       'ERP_DEFAULT_INVOICE_SERIES',
       envInt(env, 'ERP_DEFAULT_BOX_FILE', d.invoiceSeries)
-    ),
-    salesTaxAfterDiscount: envBool(
-      env,
-      'ERP_DEFAULT_SALES_TAX_AFTER_DISCOUNT',
-      d.salesTaxAfterDiscount
-    ),
-    withholdTaxAfterDiscount: envBool(
-      env,
-      'ERP_DEFAULT_WITHHOLD_TAX_AFTER_DISCOUNT',
-      d.withholdTaxAfterDiscount
-    ),
-    cumulativeDiscount: envBool(env, 'ERP_DEFAULT_CUMULATIVE_DISCOUNT', d.cumulativeDiscount)
+    )
   }
 }
 

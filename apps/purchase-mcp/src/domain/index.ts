@@ -2,7 +2,6 @@ export { buildPurchaseInvoice } from './builder'
 export {
   aggregateTotals,
   calculateLineAmounts,
-  type CalculationPolicy,
   recalculateInvoice,
   summarizeInvoiceTotals
 } from './calculator'

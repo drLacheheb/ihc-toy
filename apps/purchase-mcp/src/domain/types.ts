@@ -13,9 +13,6 @@ export interface ClinicDefaults {
   readonly recipientId: number
   readonly warehouseId: number
   readonly invoiceSeries: number
-  readonly salesTaxAfterDiscount: boolean
-  readonly withholdTaxAfterDiscount: boolean
-  readonly cumulativeDiscount: boolean
 }
 
 export const DEFAULT_CLINIC_IDS: ClinicDefaults = {
@@ -30,10 +27,7 @@ export const DEFAULT_CLINIC_IDS: ClinicDefaults = {
   departmentId: 2,
   recipientId: 15,
   warehouseId: 144,
-  invoiceSeries: 1,
-  salesTaxAfterDiscount: true,
-  withholdTaxAfterDiscount: true,
-  cumulativeDiscount: false
+  invoiceSeries: 1
 }
 
 export interface PublicClinicDefaults {
@@ -84,19 +78,10 @@ export interface InvoiceLineInput {
   readonly lastUnitPrice?: number | null | undefined
   readonly unitRetailPrice?: number | null | undefined
   readonly discountPercent?: number | undefined
-  readonly seasonalDiscountPercent?: number | undefined
-  readonly quantityDiscountPercent?: number | undefined
-  readonly specialDiscountPercent?: number | undefined
   readonly vatPercent?: number | undefined
-  readonly addRatioTaxPercent?: number | undefined
-  readonly withholdTaxPercent?: number | undefined
   readonly batch?: string | undefined
   readonly lot?: string | undefined
   readonly expiryDate?: string | null | undefined
-  readonly bonusQuantity?: number | null | undefined
-  readonly quantityBeforeBonus?: number | null | undefined
-  readonly quantityBonusPercent?: number | null | undefined
-  readonly poDetailId?: number | null | undefined
   readonly notes?: string | undefined
 }
 
@@ -109,8 +94,6 @@ export interface PurchaseInvoiceInput {
   readonly dueDate?: string | null | undefined
   readonly invoiceNumber?: number | undefined
   readonly purchaseOrderNumber?: string | undefined
-  readonly specialNumber?: string | undefined
-  readonly boxNumber?: string | undefined
   readonly invoiceSeries?: number | undefined
   readonly branchId?: number | undefined
   readonly invoiceTypeId?: number | undefined
@@ -125,34 +108,14 @@ export interface PurchaseInvoiceInput {
   readonly currencyId?: number | undefined
   readonly currencyRate?: number | undefined
   readonly mainCurrencyRate?: number | undefined
-  readonly pricelistId?: number | null | undefined
-  readonly contractId?: number | null | undefined
-  readonly assignToId?: number | null | undefined
-  readonly glJournalId?: number | null | undefined
-  readonly cumulativeDiscount?: boolean | undefined
-  readonly salesTaxAfterDiscount?: boolean | undefined
-  readonly withholdTaxAfterDiscount?: boolean | undefined
-  readonly headerCashDiscountPercent?: number | undefined
-  readonly headerSeasonalDiscountPercent?: number | undefined
-  readonly headerQuantityDiscountPercent?: number | undefined
-  readonly headerSpecialDiscountPercent?: number | undefined
-  readonly headerSalesTaxPercent?: number | undefined
-  readonly headerAddRatioTaxPercent?: number | undefined
-  readonly headerWithholdTaxPercent?: number | undefined
   readonly notes?: string | undefined
   readonly lines: readonly InvoiceLineInput[]
 }
 
 export interface ComputedLineAmounts {
-  readonly billableQuantity: number
   readonly totalPrice: number
   readonly cashDiscount: number
-  readonly seasonalDiscount: number
-  readonly quantityDiscount: number
-  readonly specialDiscount: number
   readonly salesTax: number
-  readonly addRatioTax: number
-  readonly withholdTax: number
   readonly net: number
   readonly totalPriceEquivalent: number
   readonly netEquivalent: number
@@ -179,19 +142,10 @@ export interface PurchaseInvoiceLine {
   readonly lastUnitPrice: number | null
   readonly unitRetailPrice: number | null
   readonly discountPercent: number
-  readonly seasonalDiscountPercent: number
-  readonly quantityDiscountPercent: number
-  readonly specialDiscountPercent: number
   readonly vatPercent: number
-  readonly addRatioTaxPercent: number
-  readonly withholdTaxPercent: number
   readonly batch: string
   readonly lot: string
   readonly expiryDate: string | null
-  readonly bonusQuantity: number | null
-  readonly quantityBeforeBonus: number | null
-  readonly quantityBonusPercent: number | null
-  readonly poDetailId: number | null
   readonly notes: string
   readonly computed: ComputedLineAmounts
 }
@@ -200,13 +154,7 @@ export interface InvoiceTotals {
   readonly lineCount: number
   readonly totalInvoice: number
   readonly totalCashDiscount: number
-  readonly totalSeasonalDiscount: number
-  readonly totalQuantityDiscount: number
-  readonly totalSpecialDiscount: number
-  readonly totalDiscounts: number
   readonly totalSalesTax: number
-  readonly totalAddRatioTax: number
-  readonly totalWithholdTax: number
   readonly invoiceNet: number
   readonly invoiceTotalEquivalent: number
   readonly invoiceNetEquivalent: number
@@ -232,8 +180,6 @@ export interface PurchaseInvoice {
   readonly invoiceNumber: number
   readonly invoiceSeries: number
   readonly supplierInvoiceNumber: string
-  readonly specialNumber: string
-  readonly boxNumber: string
   readonly purchaseOrderNumber: string
   readonly paymentTermId: number | null
   readonly integrationId: number | null
@@ -245,20 +191,6 @@ export interface PurchaseInvoice {
   readonly currencyId: number
   readonly currencyRate: number
   readonly mainCurrencyRate: number
-  readonly pricelistId: number | null
-  readonly contractId: number | null
-  readonly assignToId: number | null
-  readonly glJournalId: number | null
-  readonly cumulativeDiscount: boolean
-  readonly salesTaxAfterDiscount: boolean
-  readonly withholdTaxAfterDiscount: boolean
-  readonly headerCashDiscountPercent: number
-  readonly headerSeasonalDiscountPercent: number
-  readonly headerQuantityDiscountPercent: number
-  readonly headerSpecialDiscountPercent: number
-  readonly headerSalesTaxPercent: number
-  readonly headerAddRatioTaxPercent: number
-  readonly headerWithholdTaxPercent: number
   readonly notes: string
   readonly lines: readonly PurchaseInvoiceLine[]
   readonly totals: InvoiceTotals

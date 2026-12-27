@@ -40,16 +40,16 @@ function buildMasterIdentityFields(
     APInvoiceTypeId: calc.invoiceTypeId,
     DepartmentId: optNumOrEmpty(calc.departmentId),
     SupplierInv: calc.supplierInvoiceNumber,
-    SpecialNum: calc.specialNumber,
-    SpecialNumber: calc.specialNumber,
-    BoxNum: calc.boxNumber,
-    BoxNumber: calc.boxNumber,
+    SpecialNum: '',
+    SpecialNumber: '',
+    BoxNum: '',
+    BoxNumber: '',
     PoNumManual: calc.purchaseOrderNumber,
     PoNumberManual: calc.purchaseOrderNumber,
-    PricelistId: optNumOrEmpty(calc.pricelistId),
-    ContractId: optNumOrEmpty(calc.contractId),
-    AssignToId: optNumOrEmpty(calc.assignToId),
-    GlSetupGeneralJournalId: optNumOrEmpty(calc.glJournalId)
+    PricelistId: '',
+    ContractId: '',
+    AssignToId: '',
+    GlSetupGeneralJournalId: ''
   }
 }
 
@@ -60,24 +60,24 @@ function buildMasterTotalFields(
 ): Record<string, unknown> {
   const t = calc.totals
   return {
-    CumulativeDiscount: calc.cumulativeDiscount,
-    SalesTaxAfterDiscount: calc.salesTaxAfterDiscount,
-    WithHoldTaxAfterDiscount: calc.withholdTaxAfterDiscount,
-    CashDiscountPercent: calc.headerCashDiscountPercent,
-    SeasonalDiscountPercent: calc.headerSeasonalDiscountPercent,
-    QuantityDiscountPercent: calc.headerQuantityDiscountPercent,
-    SpecialDiscountPercent: calc.headerSpecialDiscountPercent,
-    SalesTaxPercent: calc.headerSalesTaxPercent,
-    AddRatioTaxPercent: calc.headerAddRatioTaxPercent,
-    WithHoldCollectTaxPercent: calc.headerWithholdTaxPercent,
+    CumulativeDiscount: false,
+    SalesTaxAfterDiscount: true,
+    WithHoldTaxAfterDiscount: true,
+    CashDiscountPercent: 0,
+    SeasonalDiscountPercent: 0,
+    QuantityDiscountPercent: 0,
+    SpecialDiscountPercent: 0,
+    SalesTaxPercent: 0,
+    AddRatioTaxPercent: 0,
+    WithHoldCollectTaxPercent: 0,
     TotalInvoice: t.totalInvoice,
     TotalCashDiscount: t.totalCashDiscount,
-    TotalSeasonalDiscount: t.totalSeasonalDiscount,
-    TotalQuantityDiscount: t.totalQuantityDiscount,
-    TotalSpecialDiscount: t.totalSpecialDiscount,
+    TotalSeasonalDiscount: 0,
+    TotalQuantityDiscount: 0,
+    TotalSpecialDiscount: 0,
     TotalSalesTax: t.totalSalesTax,
-    TotalAddRatioTax: t.totalAddRatioTax,
-    TotalWithHoldTax: t.totalWithholdTax,
+    TotalAddRatioTax: 0,
+    TotalWithHoldTax: 0,
     InvoiceTotalEquivalent: t.invoiceTotalEquivalent,
     InvoiceNet: t.invoiceNet,
     InvoiceNetEquivalent: t.invoiceNetEquivalent,
@@ -127,44 +127,25 @@ function buildLineAmountFields(line: PurchaseInvoiceLine): Record<string, unknow
     UnitRetailPrice: optNumOrEmpty(line.unitRetailPrice),
     CashDiscountPercentdet: line.discountPercent,
     CashDiscountdet: c.cashDiscount,
-    SeasonalDiscountPercentdet: line.seasonalDiscountPercent,
-    SeasonalDiscountdet: c.seasonalDiscount,
-    QuantityDiscountPercentdet: line.quantityDiscountPercent,
-    QuantityDiscountdet: c.quantityDiscount,
-    SpecialDiscountPercentdet: line.specialDiscountPercent,
-    SpecialDiscountdet: c.specialDiscount,
+    SeasonalDiscountPercentdet: 0,
+    SeasonalDiscountdet: 0,
+    QuantityDiscountPercentdet: 0,
+    QuantityDiscountdet: 0,
+    SpecialDiscountPercentdet: 0,
+    SpecialDiscountdet: 0,
     SalesTaxPercentdet: line.vatPercent,
     SalesTaxdet: c.salesTax,
-    AddRatioTaxPercentdet: line.addRatioTaxPercent,
-    AddRatioTaxdet: c.addRatioTax,
-    WithHoldCollectTaxPercentdet: line.withholdTaxPercent,
-    WithHoldCollectTaxdet: c.withholdTax,
+    AddRatioTaxPercentdet: 0,
+    AddRatioTaxdet: 0,
+    WithHoldCollectTaxPercentdet: 0,
+    WithHoldCollectTaxdet: 0,
     TotalPrice: c.totalPrice,
     TotalPriceEquivalent: c.totalPriceEquivalent,
     Net: c.net,
     NetEquivalent: c.netEquivalent,
-    Notes: line.notes
+    Notes: line.notes,
+    ...(line.expiryDate ? { ExpiryDate: isoToDmy(line.expiryDate) } : {})
   }
-}
-
-function buildOptionalLineFields(line: PurchaseInvoiceLine): Record<string, unknown> {
-  const extra: Record<string, unknown> = {}
-  if (line.expiryDate) {
-    extra.ExpiryDate = isoToDmy(line.expiryDate)
-  }
-  if (line.poDetailId !== null) {
-    extra.PoId = line.poDetailId
-  }
-  if (line.bonusQuantity !== null) {
-    extra.BonusQuantity = line.bonusQuantity
-  }
-  if (line.quantityBeforeBonus !== null) {
-    extra.QuantityBeforeBonus = line.quantityBeforeBonus
-  }
-  if (line.quantityBonusPercent !== null) {
-    extra.QuantityBonusPercent = line.quantityBonusPercent
-  }
-  return extra
 }
 
 export interface BuildInvoiceFormOptions {
@@ -181,8 +162,7 @@ function serializeLineModel(
   }
   return {
     ...buildLineEntityRefs(line, calc),
-    ...buildLineAmountFields(line),
-    ...buildOptionalLineFields(line)
+    ...buildLineAmountFields(line)
   }
 }
 
