@@ -70,11 +70,11 @@ gh release create v0.1.0 --title "v0.1.0" --generate-notes
 
 ## MCP Surface
 
-### Tools (10 namespaced `ihc_*` tools with `outputSchema` & `structuredContent`)
+### Tools (12 namespaced `ihc_*` tools with `outputSchema` & `structuredContent`)
 
-- **Live Lookups (Read-Only):** `ihc_check_connection`, `ihc_search_suppliers` (substring + Arabic variants), `ihc_search_items` (substring + Arabic variants), `ihc_lookup_reference_data`, `ihc_inspect_invoices` (paginated clean summaries & line details)
-- **Validation & Guarded Accounting Mutations:** `ihc_preview_purchase_invoice` (`readOnlyHint: true`, auto-hydrates default units & clinic defaults `invoiceSeries 1` / Main Store `144` and issues a stateless `previewToken`), `ihc_create_purchase_invoice` (requires `previewToken` + `confirm=true`, accounting-only, returns `invoiceId` & `invoiceNumber`), `ihc_update_purchase_invoice`, `ihc_delete_purchase_invoice` (`destructiveHint: true`)
-- **PDF Downloads (`fr` / `ar` / `en`):** `ihc_download_invoice_pdf` (downloads official Purchase Invoice PDF by default, or linked inventory receipt PDF, after verifying `%PDF-` magic bytes)
+- **Live Lookups (Read-Only):** `ihc_check_connection`, `ihc_search_suppliers` (substring + Arabic `أ/ا`, `ة/ه`, `ى/ي` variants), `ihc_search_items` (substring + Arabic variants), `ihc_lookup_reference_data`, `ihc_inspect_invoices` (paginated summaries & line details with `itemId`, `itemCode`, `unitId`, `lineId`)
+- **Validation & Guarded Accounting Mutations:** `ihc_preview_purchase_invoice` & `ihc_preview_purchase_invoices_batch` (`readOnlyHint: true`, auto-hydrates defaults, runs parallel price checks, detects intra-batch duplicates, issues `previewToken`s), `ihc_create_purchase_invoice` & `ihc_create_purchase_invoices_batch` (strictly sequential server-side submission with atomic pre-flight checks, `previewToken` + `confirm=true`, accounting-only), `ihc_update_purchase_invoice`, `ihc_delete_purchase_invoice` (`destructiveHint: true`)
+- **PDF Downloads (`ar` default / `fr` / `en`):** `ihc_download_invoice_pdf` (pass `invoiceId` for one PDF or `invoiceIds` for a single natively merged multi-page PDF from ERP — zero external PDF tools needed)
 
 ### Resource
 
