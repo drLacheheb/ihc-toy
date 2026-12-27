@@ -111,6 +111,12 @@ function handleAuthorizedRoute(url: URL, init: RequestInit | undefined): Respons
     const dup = readFormBody(init).get('invoiceNumber') === 'DUP-001'
     return jsonResponse(dup ? { status: false, message: 'Duplicate invoice' } : { status: true })
   }
+  if (pathname === '/APTransaction/Select') {
+    return jsonResponse({
+      Total: 1,
+      Data: [{ Id: 501, Item: { Id: 3001, Name: 'Paracetamol 1g' }, Quantity: 10 }]
+    })
+  }
   if (pathname === '/APTransaction/IsPostedApInvoice') {
     return jsonResponse(false)
   }
@@ -295,6 +301,9 @@ describe('HttpErpGateway', () => {
     expect(new TextDecoder().decode(frBytes)).toContain('%dl-prev-fr')
     expect(new TextDecoder().decode(enBytes)).toContain('%dl-prev-en')
     expect(new TextDecoder().decode(arBytes)).toContain('%dl-prev-ar')
+
+    const details = await gw.getInvoiceDetails(8471)
+    expect(details[0]).toMatchObject({ Id: 501, Item: { Id: 3001 } })
 
     const outDir = await mkdtemp(join(tmpdir(), 'ihc-pdf-'))
     tempDirs.push(outDir)

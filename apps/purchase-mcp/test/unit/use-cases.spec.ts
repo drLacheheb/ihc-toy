@@ -82,12 +82,17 @@ describe('ERP application use cases', () => {
     const detail = await lookups.inspectInvoices({ mode: 'detail', invoiceId: 8471 })
     expect(detail.details?.[0]).toMatchObject({
       lineId: 501,
+      itemId: 3001,
+      itemCode: 'PH-101',
       itemName: 'Paracetamol 1g',
+      unitId: 1,
       unitName: 'Box',
+      warehouseId: 144,
       quantity: 10,
       subtotal: 2000,
       vatAmount: 180,
-      netTotal: 2180
+      netTotal: 2180,
+      notes: 'Line note'
     })
   })
 

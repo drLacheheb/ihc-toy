@@ -194,15 +194,18 @@ export class FakeErpGateway implements IErpGateway {
     return Promise.resolve([
       {
         Id: 501,
-        I: 'Paracetamol 1g',
-        U: 'Box',
-        W: 'Main Store',
-        Q: 10,
-        P: 200,
-        LUP: 120,
-        Stp: 9,
-        Ltp: 2000,
-        DNt: 2180
+        Item: { Id: 3001, Name: 'Paracetamol 1g' },
+        ApCode: { Id: 3001, Code: 'PH-101' },
+        UnitOfMeasure: { Id: 1, Name: 'Box' },
+        Warehouse: { Id: 144, Name: 'Main Store' },
+        Quantity: 10,
+        UnitPrice: 200,
+        LastUnitPrice: 120,
+        SalesTaxPercentdet: 9,
+        SalesTaxdet: 180,
+        TotalPrice: 2000,
+        Net: 2180,
+        Notes: 'Line note'
       }
     ])
   }

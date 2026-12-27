@@ -16,8 +16,12 @@ export interface InvoiceMasterSummary {
 
 export interface InvoiceDetailSummary {
   readonly lineId: number
+  readonly itemId: number | null
+  readonly itemCode: string
   readonly itemName: string
+  readonly unitId: number | null
   readonly unitName: string
+  readonly warehouseId: number | null
   readonly warehouseName: string
   readonly quantity: number
   readonly unitPrice: number
@@ -30,6 +34,13 @@ export interface InvoiceDetailSummary {
   readonly batch: string
   readonly lot: string
   readonly notes: string
+}
+
+function readNested(row: Record<string, unknown>, key: string): Record<string, unknown> | null {
+  const val = row[key]
+  return typeof val === 'object' && val !== null && !Array.isArray(val)
+    ? (val as Record<string, unknown>)
+    : null
 }
 
 function readString(row: Record<string, unknown>, keys: readonly string[]): string {
@@ -100,7 +111,7 @@ function resolveDetailVatAmount(
   row: Record<string, unknown>,
   amounts: { subtotal: number; netTotal: number; vatPercent: number }
 ): number {
-  const raw = readNumber(row, ['St', 'SalesTax', 'SalesTaxdet'])
+  const raw = readNumber(row, ['SalesTaxdet', 'St', 'SalesTax'])
   if (raw !== null) {
     return raw
   }
@@ -109,26 +120,60 @@ function resolveDetailVatAmount(
     : 0
 }
 
+function readNestedNumber(
+  row: Record<string, unknown>,
+  nestedKey: string,
+  fallbackKeys: readonly string[]
+): number | null {
+  const nested = readNested(row, nestedKey)
+  const nestedVal = nested ? readNumber(nested, ['Id']) : null
+  return nestedVal ?? readNumber(row, fallbackKeys)
+}
+
+function readNestedString(
+  row: Record<string, unknown>,
+  spec: { readonly key: string; readonly field: string },
+  fallbackKeys: readonly string[]
+): string {
+  const nested = readNested(row, spec.key)
+  const nestedVal = nested ? readString(nested, [spec.field]) : ''
+  return nestedVal || readString(row, fallbackKeys)
+}
+
+function extractDetailRefs(row: Record<string, unknown>) {
+  return {
+    itemId: readNestedNumber(row, 'Item', ['ItemId']),
+    itemCode: readNestedString(row, { key: 'ApCode', field: 'Code' }, ['ItemCode', 'Code']),
+    itemName: readNestedString(row, { key: 'Item', field: 'Name' }, ['I', 'ItemName']),
+    unitId: readNestedNumber(row, 'UnitOfMeasure', ['UomId', 'UnitId']),
+    unitName: readNestedString(row, { key: 'UnitOfMeasure', field: 'Name' }, ['U', 'UomName']),
+    warehouseId: readNestedNumber(row, 'Warehouse', ['WarehouseId']),
+    warehouseName: readNestedString(row, { key: 'Warehouse', field: 'Name' }, [
+      'W',
+      'WarehouseName'
+    ])
+  }
+}
+
 export function mapInvoiceDetailRow(row: Record<string, unknown>): InvoiceDetailSummary {
-  const expiry = readString(row, ['Ex', 'ExpiryDate'])
-  const vatPercent = readNumber(row, ['Stp', 'SalesTaxPercent']) ?? 0
-  const subtotal = readNumber(row, ['Ltp', 'LineTotal']) ?? 0
-  const netTotal = readNumber(row, ['DNt', 'LineNet']) ?? 0
+  const refs = extractDetailRefs(row)
+  const expiry = readString(row, ['ExpiryDate', 'Ex'])
+  const vatPercent = readNumber(row, ['SalesTaxPercentdet', 'Stp', 'SalesTaxPercent']) ?? 0
+  const subtotal = readNumber(row, ['TotalPrice', 'Ltp', 'LineTotal']) ?? 0
+  const netTotal = readNumber(row, ['Net', 'DNt', 'LineNet']) ?? 0
   return {
     lineId: readNumber(row, ['Id', 'DetailId', 'id']) ?? 0,
-    itemName: readString(row, ['I', 'ItemName']),
-    unitName: readString(row, ['U', 'UomName']),
-    warehouseName: readString(row, ['W', 'WarehouseName']),
-    quantity: readNumber(row, ['Q', 'Quantity']) ?? 0,
-    unitPrice: readNumber(row, ['P', 'UnitPrice']) ?? 0,
-    lastUnitPrice: readNumber(row, ['LUP', 'LastUnitPrice']),
+    ...refs,
+    quantity: readNumber(row, ['Quantity', 'Q']) ?? 0,
+    unitPrice: readNumber(row, ['UnitPrice', 'P']) ?? 0,
+    lastUnitPrice: readNumber(row, ['LastUnitPrice', 'LUP']),
     vatPercent,
     vatAmount: resolveDetailVatAmount(row, { subtotal, netTotal, vatPercent }),
     subtotal,
     netTotal,
     expiryDate: expiry.length > 0 ? expiry : null,
-    batch: readString(row, ['B', 'Batch']),
-    lot: readString(row, ['L', 'Lott']),
-    notes: readString(row, ['N', 'Notes'])
+    batch: readString(row, ['Batch', 'B']),
+    lot: readString(row, ['Lott', 'L']),
+    notes: readString(row, ['Notes', 'N'])
   }
 }

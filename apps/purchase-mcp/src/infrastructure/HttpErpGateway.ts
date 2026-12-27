@@ -180,11 +180,13 @@ export class HttpErpGateway implements IErpGateway {
   async getInvoiceDetails(invoiceId: number): Promise<Record<string, unknown>[]> {
     const raw = await this.session.requestJson({
       method: 'GET',
-      path: '/TbApInvoice/DetailsQuery',
-      params: { masterId: invoiceId },
-      context: 'TbApInvoice/DetailsQuery'
+      path: '/APTransaction/Select',
+      params: { masterId: invoiceId, page: 1, pageSize: 500 },
+      context: 'APTransaction/Select'
     })
-    return asArray(raw).map((item) => asObjectOrNull(item) ?? {})
+    const obj = asObjectOrNull(raw)
+    const rows = obj ? asArray(obj.Data) : asArray(raw)
+    return rows.map((item) => asObjectOrNull(item) ?? {})
   }
 
   async isInvoicePosted(invoiceId: number): Promise<boolean> {

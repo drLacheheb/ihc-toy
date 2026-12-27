@@ -114,8 +114,12 @@ export const invoiceMasterSummaryOutput = z.object({
 
 export const invoiceDetailSummaryOutput = z.object({
   lineId: z.number().int(),
+  itemId: z.number().int().nullable(),
+  itemCode: z.string(),
   itemName: z.string(),
+  unitId: z.number().int().nullable(),
   unitName: z.string(),
+  warehouseId: z.number().int().nullable(),
   warehouseName: z.string(),
   quantity: z.number(),
   unitPrice: z.number(),
