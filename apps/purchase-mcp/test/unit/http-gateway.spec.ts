@@ -285,17 +285,17 @@ describe('HttpErpGateway', () => {
 
     const frBytes = await gw.downloadReportPdf({
       documentType: 'inventory_receipt',
-      documentId: invId ?? 0,
+      documentIds: [invId ?? 0],
       language: 'fr'
     })
     const enBytes = await gw.downloadReportPdf({
       documentType: 'invoice',
-      documentId: 8471,
+      documentIds: [8471],
       language: 'en'
     })
     const arBytes = await gw.downloadReportPdf({
       documentType: 'invoice',
-      documentId: 8471,
+      documentIds: [8471, 8472],
       language: 'ar'
     })
     expect(new TextDecoder().decode(frBytes)).toContain('%dl-prev-fr')

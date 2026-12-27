@@ -146,10 +146,18 @@ const downloadInvoicePdfInputSchema = {
     .int()
     .positive()
     .optional()
-    .describe('ERP Purchase Invoice ID (required for invoice PDFs)'),
+    .describe('Single ERP Purchase Invoice ID (omit when passing invoiceIds)'),
+  invoiceIds: z
+    .array(z.number().int().positive())
+    .min(1)
+    .max(200)
+    .optional()
+    .describe(
+      'Multiple ERP Purchase Invoice IDs to export as ONE merged official PDF in a single call'
+    ),
   language: reportLanguageSchema
     .optional()
-    .describe('Report language: fr (default), ar (Arabic), or en (English)'),
+    .describe('Report language: ar (default), fr (French), or en (English)'),
   outputDir: z
     .string()
     .trim()
@@ -160,7 +168,9 @@ const downloadInvoicePdfInputSchema = {
     .trim()
     .min(1)
     .optional()
-    .describe('Optional filename override (defaults to purchase-invoice-<id>-<lang>.pdf)'),
+    .describe(
+      'Optional filename override (defaults to purchase-invoice-<id>-<lang>.pdf or purchase-invoices-<first>-to-<last>-<lang>.pdf)'
+    ),
   documentType: pdfDocumentTypeSchema
     .optional()
     .describe('Optional: invoice (default) or inventory_receipt'),
@@ -169,17 +179,23 @@ const downloadInvoicePdfInputSchema = {
     .int()
     .positive()
     .optional()
-    .describe('Optional direct inventory receipt ID when documentType="inventory_receipt"')
+    .describe('Optional direct inventory receipt ID when documentType="inventory_receipt"'),
+  inventoryReceiptIds: z
+    .array(z.number().int().positive())
+    .min(1)
+    .max(200)
+    .optional()
+    .describe('Optional multiple direct inventory receipt IDs for a merged receipt PDF')
 }
 
 function registerDownloadInvoicePdf(server: McpServer, pdfs: PdfUseCases): void {
   server.registerTool(
     'ihc_download_invoice_pdf',
     {
-      title: 'Download Purchase Invoice PDF',
+      title: 'Download Purchase Invoice PDF (Single or Merged Batch)',
       description: [
-        'Download an official ERP Purchase Invoice PDF in fr (default), ar, or en and save it to outputDir.',
-        'Pass invoiceId, language, and outputDir (documentType defaults to "invoice").'
+        'Download an official ERP Purchase Invoice PDF in ar (default), fr, or en and save it to outputDir.',
+        'Pass invoiceId for one invoice OR invoiceIds ([id1, id2, ...]) to export an entire batch as ONE merged multi-page PDF natively from ERP in a single call (cross-platform, no external PDF tools needed).'
       ].join(' '),
       inputSchema: downloadInvoicePdfInputSchema,
       outputSchema: downloadInvoicePdfOutput,

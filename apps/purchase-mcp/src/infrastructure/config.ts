@@ -6,10 +6,24 @@ import {
   readBaseErpConfig
 } from '@ihc/erp-core/config'
 
-import { type ClinicDefaults, DEFAULT_CLINIC_IDS } from '../domain'
+import {
+  type ClinicDefaults,
+  DEFAULT_CLINIC_IDS,
+  DEFAULT_REPORT_LANGUAGE,
+  type ReportLanguage
+} from '../domain'
 
 export interface RuntimeConfig extends BaseErpConfig {
   readonly defaults: ClinicDefaults
+  readonly defaultReportLanguage?: ReportLanguage | undefined
+}
+
+function readDefaultReportLanguage(env: NodeJS.ProcessEnv): ReportLanguage {
+  const raw = env.ERP_DEFAULT_REPORT_LANG?.trim().toLowerCase()
+  if (raw === 'ar' || raw === 'fr' || raw === 'en') {
+    return raw
+  }
+  return DEFAULT_REPORT_LANGUAGE
 }
 
 function readDefaults(env: NodeJS.ProcessEnv): ClinicDefaults {
@@ -48,6 +62,7 @@ function readDefaults(env: NodeJS.ProcessEnv): ClinicDefaults {
 export function readRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RuntimeConfig {
   return {
     ...readBaseErpConfig(env),
-    defaults: readDefaults(env)
+    defaults: readDefaults(env),
+    defaultReportLanguage: readDefaultReportLanguage(env)
   }
 }

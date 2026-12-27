@@ -48,6 +48,10 @@ export function buildIhcPurchaseMcpServer(
     serverVersion: readPackageVersion(),
     lookups: createLookupUseCases({ erp, defaults: config.defaults }),
     invoices: createInvoiceUseCases({ erp, defaults: config.defaults }),
-    pdfs: createPdfUseCases({ erp, files })
+    pdfs: createPdfUseCases({
+      erp,
+      files,
+      defaultLanguage: config.defaultReportLanguage
+    })
   })
 }

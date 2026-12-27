@@ -8,6 +8,8 @@ export {
 } from './calculator'
 export { computePreviewToken } from './preview-token'
 export {
+  DEFAULT_REPORT_LANGUAGE,
+  defaultBatchPdfFilename,
   defaultInvoicePdfFilename,
   type InvoicePdfDocumentType,
   type ReportLanguage,

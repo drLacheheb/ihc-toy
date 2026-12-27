@@ -51,21 +51,21 @@ export function downloadErpReportPdf(
   session: ErpHttpSession,
   input: {
     readonly documentType: InvoicePdfDocumentType
-    readonly documentId: number
+    readonly documentIds: readonly number[]
     readonly language: ReportLanguage
   }
 ): Promise<Uint8Array> {
-  const wrappedId = `,${String(input.documentId)},`
+  const wrappedIds = `,${input.documentIds.join(',')},`
   if (input.documentType === 'inventory_receipt') {
     return fetchFastReportPdf(session, {
       key: 'InventoryDocumentSpecific',
-      params: { TransID: wrappedId },
+      params: { TransID: wrappedIds },
       language: input.language
     })
   }
   return fetchFastReportPdf(session, {
     key: 'APInvoices',
-    params: { TransId: wrappedId },
+    params: { TransId: wrappedIds },
     language: input.language
   })
 }

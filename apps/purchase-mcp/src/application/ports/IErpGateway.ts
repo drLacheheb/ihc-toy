@@ -141,7 +141,7 @@ export interface IErpGateway {
   findLinkedInventoryTransactionId(invoiceId: number): Promise<number | null>
   downloadReportPdf(input: {
     documentType: InvoicePdfDocumentType
-    documentId: number
+    documentIds: readonly number[]
     language: ReportLanguage
   }): Promise<Uint8Array>
 }

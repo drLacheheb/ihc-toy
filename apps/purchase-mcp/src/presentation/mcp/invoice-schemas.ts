@@ -204,6 +204,8 @@ export const downloadInvoicePdfOutput = z.object({
   documentType: pdfDocumentTypeSchema,
   language: reportLanguageSchema,
   documentId: z.number().int(),
+  documentIds: z.array(z.number().int()),
+  invoiceCount: z.number().int().positive(),
   savedPath: z.string(),
   filename: z.string(),
   sizeBytes: z.number().int().nonnegative(),

@@ -213,17 +213,25 @@ describe('ERP application use cases', () => {
     expect(erp.deletedInvoiceIds).toEqual([8471])
   })
 
-  it('downloads invoice and auto-resolved inventory receipt PDFs in fr, ar, or en', async () => {
+  it('downloads single and merged multi-invoice PDFs defaulting to ar', async () => {
     const { erp, files, pdfs } = setupUseCases()
     const invPdf = await pdfs.downloadInvoicePdf({
-      documentType: 'invoice',
       invoiceId: 9001,
-      language: 'ar',
       outputDir: '/tmp/ihc-pdfs'
     })
+    expect(invPdf.language).toBe('ar')
     expect(invPdf.filename).toBe('purchase-invoice-9001-ar.pdf')
     expect(invPdf.documentId).toBe(9001)
-    expect(invPdf.sizeBytes).toBeGreaterThan(5)
+    expect(invPdf.documentIds).toEqual([9001])
+    expect(invPdf.invoiceCount).toBe(1)
+
+    const mergedPdf = await pdfs.downloadInvoicePdf({
+      invoiceIds: [9001, 9002, 9001],
+      outputDir: '/tmp/ihc-pdfs'
+    })
+    expect(mergedPdf.filename).toBe('purchase-invoices-9001-to-9002-ar.pdf')
+    expect(mergedPdf.documentIds).toEqual([9001, 9002])
+    expect(mergedPdf.invoiceCount).toBe(2)
 
     const receiptPdf = await pdfs.downloadInvoicePdf({
       documentType: 'inventory_receipt',
@@ -233,10 +241,10 @@ describe('ERP application use cases', () => {
     })
     expect(receiptPdf.documentId).toBe(4401)
     expect(receiptPdf.filename).toBe('inventory-receipt-4401-fr.pdf')
-    expect(files.written).toHaveLength(2)
-    expect(erp.downloadedReports[1]).toEqual({
+    expect(files.written).toHaveLength(3)
+    expect(erp.downloadedReports[2]).toEqual({
       documentType: 'inventory_receipt',
-      documentId: 4401,
+      documentIds: [4401],
       language: 'fr'
     })
 

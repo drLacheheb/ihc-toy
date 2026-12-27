@@ -31,7 +31,7 @@ export class FakeErpGateway implements IErpGateway {
   readonly linkedInventoryIds = new Map<number, number>([[9001, 4401]])
   readonly downloadedReports: {
     documentType: InvoicePdfDocumentType
-    documentId: number
+    documentIds: readonly number[]
     language: ReportLanguage
   }[] = []
 
@@ -260,7 +260,7 @@ export class FakeErpGateway implements IErpGateway {
 
   downloadReportPdf(input: {
     documentType: InvoicePdfDocumentType
-    documentId: number
+    documentIds: readonly number[]
     language: ReportLanguage
   }): Promise<Uint8Array> {
     this.downloadedReports.push(input)

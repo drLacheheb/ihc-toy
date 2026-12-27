@@ -256,7 +256,7 @@ export class HttpErpGateway implements IErpGateway {
 
   downloadReportPdf(input: {
     documentType: InvoicePdfDocumentType
-    documentId: number
+    documentIds: readonly number[]
     language: ReportLanguage
   }): Promise<Uint8Array> {
     return downloadErpReportPdf(this.session, input)
