@@ -1,25 +1,28 @@
+import {
+  differenceInCalendarDays,
+  differenceInCalendarMonths,
+  differenceInCalendarYears,
+  format,
+  isValid,
+  parse
+} from 'date-fns'
+
 import { McpDomainError } from './errors'
 
-const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/
-const DMY_DATE_RE = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/
+const INPUT_FORMATS: readonly { readonly pattern: RegExp; readonly formatStr: string }[] = [
+  { pattern: /^\d{4}-\d{2}-\d{2}$/, formatStr: 'yyyy-MM-dd' },
+  { pattern: /^\d{1,2}\/\d{1,2}\/\d{4}$/, formatStr: 'd/M/yyyy' },
+  { pattern: /^\d{1,2}-\d{1,2}-\d{4}$/, formatStr: 'd-M-yyyy' }
+]
 
-function validateCalendarParts(year: number, month: number, day: number): string {
-  const probe = new Date(Date.UTC(year, month - 1, day))
-  const valid =
-    probe.getUTCFullYear() === year &&
-    probe.getUTCMonth() === month - 1 &&
-    probe.getUTCDate() === day
-  if (!valid) {
-    throw new McpDomainError(
-      'VALIDATION',
-      `Invalid calendar date: ${String(year)}-${String(month)}-${String(day)}.`,
-      'Provide a real date in YYYY-MM-DD or dd/MM/yyyy format (for example, 2026-12-24).'
-    )
-  }
-  const yyyy = String(year).padStart(4, '0')
-  const mm = String(month).padStart(2, '0')
-  const dd = String(day).padStart(2, '0')
-  return `${yyyy}-${mm}-${dd}`
+const REFERENCE_DAY = new Date(2000, 0, 1)
+
+function toUtcCalendarDate(date: Date): Date {
+  return new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+}
+
+function parseStrictIso(iso: string): Date {
+  return parse(iso, 'yyyy-MM-dd', REFERENCE_DAY)
 }
 
 export function normalizeIsoDate(raw: string | Date | null | undefined): string | null {
@@ -27,22 +30,28 @@ export function normalizeIsoDate(raw: string | Date | null | undefined): string 
     return null
   }
   if (raw instanceof Date) {
-    if (Number.isNaN(raw.getTime())) {
+    if (!isValid(raw)) {
       throw new McpDomainError('VALIDATION', 'Received an invalid Date object.')
     }
-    return validateCalendarParts(raw.getUTCFullYear(), raw.getUTCMonth() + 1, raw.getUTCDate())
+    return format(toUtcCalendarDate(raw), 'yyyy-MM-dd')
   }
   const trimmed = raw.trim()
   if (trimmed.length === 0) {
     return null
   }
-  const isoMatch = ISO_DATE_RE.exec(trimmed)
-  if (isoMatch) {
-    return validateCalendarParts(Number(isoMatch[1]), Number(isoMatch[2]), Number(isoMatch[3]))
-  }
-  const dmyMatch = DMY_DATE_RE.exec(trimmed)
-  if (dmyMatch) {
-    return validateCalendarParts(Number(dmyMatch[3]), Number(dmyMatch[2]), Number(dmyMatch[1]))
+  for (const spec of INPUT_FORMATS) {
+    if (!spec.pattern.test(trimmed)) {
+      continue
+    }
+    const parsed = parse(trimmed, spec.formatStr, REFERENCE_DAY)
+    if (!isValid(parsed)) {
+      throw new McpDomainError(
+        'VALIDATION',
+        `Invalid calendar date: ${trimmed}.`,
+        'Provide a real date in YYYY-MM-DD or dd/MM/yyyy format (for example, 2026-12-24).'
+      )
+    }
+    return format(parsed, 'yyyy-MM-dd')
   }
   throw new McpDomainError(
     'VALIDATION',
@@ -52,23 +61,12 @@ export function normalizeIsoDate(raw: string | Date | null | undefined): string 
 }
 
 export function todayIsoDate(referenceDate: Date = new Date()): string {
-  return validateCalendarParts(
-    referenceDate.getUTCFullYear(),
-    referenceDate.getUTCMonth() + 1,
-    referenceDate.getUTCDate()
-  )
+  return format(toUtcCalendarDate(referenceDate), 'yyyy-MM-dd')
 }
 
 export function isoToDmy(isoDate: string | null | undefined): string {
-  if (!isoDate) {
-    return ''
-  }
   const normalized = normalizeIsoDate(isoDate)
-  if (!normalized) {
-    return ''
-  }
-  const [year, month, day] = normalized.split('-')
-  return `${day ?? ''}/${month ?? ''}/${year ?? ''}`
+  return normalized ? format(parseStrictIso(normalized), 'dd/MM/yyyy') : ''
 }
 
 export interface ShelfLifeInput {
@@ -78,28 +76,21 @@ export interface ShelfLifeInput {
   readonly category: string | null
 }
 
-function parseIsoUtc(iso: string): Date {
-  const [y, m, d] = iso.split('-').map(Number)
-  return new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 1))
-}
-
 export function isBelowMinimumShelfLife(input: ShelfLifeInput): boolean {
   if (!input.period || !input.category) {
     return false
   }
-  const inv = parseIsoUtc(input.invoiceDateIso)
-  const exp = parseIsoUtc(input.expiryDateIso)
+  const inv = parseStrictIso(input.invoiceDateIso)
+  const exp = parseStrictIso(input.expiryDateIso)
   const cat = input.category.trim()
   if (cat === 'Day') {
-    return (exp.getTime() - inv.getTime()) / 86_400_000 < input.period
+    return differenceInCalendarDays(exp, inv) < input.period
   }
   if (cat === 'Month') {
-    const diffMonths =
-      (exp.getUTCFullYear() - inv.getUTCFullYear()) * 12 + (exp.getUTCMonth() - inv.getUTCMonth())
-    return diffMonths < input.period
+    return differenceInCalendarMonths(exp, inv) < input.period
   }
   if (cat === 'Year') {
-    return exp.getUTCFullYear() - inv.getUTCFullYear() < input.period
+    return differenceInCalendarYears(exp, inv) < input.period
   }
   return false
 }
