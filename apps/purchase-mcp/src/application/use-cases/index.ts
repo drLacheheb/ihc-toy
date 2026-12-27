@@ -1,5 +1,15 @@
 export type { InvoiceDetailSummary, InvoiceMasterSummary } from './inspect-mappers'
 export type {
+  BatchCreatedItem,
+  BatchCreateEntry,
+  BatchFailureInfo,
+  CreateBatchInput,
+  CreateBatchResult,
+  PreviewBatchInput,
+  PreviewBatchItem,
+  PreviewBatchResult
+} from './invoice-batch-types'
+export type {
   DeleteInvoiceInput,
   DeleteInvoiceResult,
   UpdateInvoiceInput,

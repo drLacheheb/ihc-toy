@@ -35,6 +35,10 @@ export class FakeErpGateway implements IErpGateway {
     language: ReportLanguage
   }[] = []
   lastUnitPriceCalls = 0
+  private nextId = 9001
+  private nextNumber = 1599
+  private readonly createdNumbers = new Map<number, number>()
+  failOnSupplierInvoiceNumber: string | null = null
 
   readonly suppliers: ErpSupplierOption[] = [
     { id: 42, name: 'PharmaDist DZ', code: 'SUP-042', organization: 'PharmaDist' },
@@ -169,8 +173,8 @@ export class FakeErpGateway implements IErpGateway {
   }
 
   listRecentInvoices(query: ListRecentInvoicesQuery): Promise<Record<string, unknown>> {
-    const id = query.invoiceId === 9001 ? 9001 : 8471
-    const invNum = id === 9001 ? 1599 : 1598
+    const id = query.invoiceId ?? 8471
+    const invNum = this.createdNumbers.get(id) ?? (id === 9001 ? 1599 : 1598)
     return Promise.resolve({
       Success: true,
       MiniMasters: [
@@ -220,7 +224,10 @@ export class FakeErpGateway implements IErpGateway {
     invoice: PurchaseInvoice
     continueToSave: boolean
   }): Promise<ErpSubmitResult> {
-    if (this.requireExpiryOverride && !input.continueToSave) {
+    const failMatch =
+      this.failOnSupplierInvoiceNumber !== null &&
+      input.invoice.supplierInvoiceNumber === this.failOnSupplierInvoiceNumber
+    if ((this.requireExpiryOverride || failMatch) && !input.continueToSave) {
       return Promise.resolve({
         status: false,
         transId: null,
@@ -228,10 +235,14 @@ export class FakeErpGateway implements IErpGateway {
         haveRight: true
       })
     }
+    const transId = this.nextId
+    this.nextId += 1
+    this.createdNumbers.set(transId, this.nextNumber)
+    this.nextNumber += 1
     this.submittedInvoices.push(input)
     return Promise.resolve({
       status: true,
-      transId: 9001,
+      transId,
       message: 'Purchase invoice saved successfully',
       haveRight: false
     })

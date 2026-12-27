@@ -14,6 +14,13 @@ import {
   validateInvoiceLocally
 } from '../../domain'
 import type { IErpGateway } from '../ports'
+import { executeCreateBatch, executePreviewBatch } from './invoice-batch'
+import type {
+  CreateBatchInput,
+  CreateBatchResult,
+  PreviewBatchInput,
+  PreviewBatchResult
+} from './invoice-batch-types'
 import {
   assertCreateGuards,
   assertNoValidationErrors,
@@ -103,7 +110,9 @@ export interface CreateInvoiceResult {
 
 export interface InvoiceUseCases {
   previewInvoice: (input: PreviewInvoiceInput) => Promise<PreviewInvoiceResult>
+  previewBatch: (input: PreviewBatchInput) => Promise<PreviewBatchResult>
   createInvoice: (input: CreateInvoiceInput) => Promise<CreateInvoiceResult>
+  createBatch: (input: CreateBatchInput) => Promise<CreateBatchResult>
   updateInvoice: (input: UpdateInvoiceInput) => Promise<UpdateInvoiceResult>
   deleteInvoice: (input: DeleteInvoiceInput) => Promise<DeleteInvoiceResult>
 }
@@ -255,9 +264,13 @@ async function executeCreate(
 }
 
 export function createInvoiceUseCases(deps: InvoiceUseCasesDeps): InvoiceUseCases {
+  const previewOne = (input: PreviewInvoiceInput): Promise<PreviewInvoiceResult> =>
+    executePreview(deps, input)
   return {
-    previewInvoice: (input) => executePreview(deps, input),
+    previewInvoice: previewOne,
+    previewBatch: (input) => executePreviewBatch(input, previewOne),
     createInvoice: (input) => executeCreate(deps, input),
+    createBatch: (input) => executeCreateBatch(deps, input),
     updateInvoice: (input) => executeUpdate(deps, input),
     deleteInvoice: (input) => executeDelete(deps, input)
   }

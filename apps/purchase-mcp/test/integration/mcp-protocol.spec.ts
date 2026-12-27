@@ -29,16 +29,16 @@ async function connectInMemoryMcp() {
 }
 
 describe('ERP Purchase MCP protocol surface', () => {
-  it('namespaces all 10 tools with outputSchema, annotations, resource, and prompt', async () => {
+  it('namespaces all 12 tools with outputSchema, annotations, resource, and prompt', async () => {
     const { client, server } = await connectInMemoryMcp()
     try {
       const { tools } = await client.listTools()
-      expect(tools).toHaveLength(10)
+      expect(tools).toHaveLength(12)
       expect(tools.every((tool) => tool.name.startsWith('ihc_'))).toBe(true)
       expect(tools.every((tool) => Boolean(tool.outputSchema))).toBe(true)
 
       const readOnlyCount = tools.filter((tool) => tool.annotations?.readOnlyHint === true).length
-      expect(readOnlyCount).toBe(6)
+      expect(readOnlyCount).toBe(7)
 
       const destructive = tools
         .filter((tool) => tool.annotations?.destructiveHint === true)
@@ -60,6 +60,8 @@ describe('ERP Purchase MCP protocol surface', () => {
       )
       expect(tools.some((t) => t.name === 'ihc_search_suppliers')).toBe(true)
       expect(tools.some((t) => t.name === 'ihc_search_items')).toBe(true)
+      expect(tools.some((t) => t.name === 'ihc_preview_purchase_invoices_batch')).toBe(true)
+      expect(tools.some((t) => t.name === 'ihc_create_purchase_invoices_batch')).toBe(true)
 
       const { resources } = await client.listResources()
       expect(resources.map((r) => r.uri)).toEqual([DEFAULTS_RESOURCE_URI])
@@ -135,22 +137,69 @@ describe('ERP Purchase MCP protocol surface', () => {
     }
   })
 
-  it('downloads invoice PDF, serves clinic defaults resource, and renders prompt', async () => {
+  it('executes batch preview and sequential create over MCP', async () => {
+    const { client, server } = await connectInMemoryMcp()
+    try {
+      const batchArgs = [
+        {
+          supplierId: 42,
+          supplierInvoiceNumber: 'B-1',
+          lines: [{ itemId: 3002, quantity: 2, unitPrice: 400 }]
+        },
+        {
+          supplierId: 42,
+          supplierInvoiceNumber: 'B-2',
+          lines: [{ itemId: 3002, quantity: 3, unitPrice: 400 }]
+        }
+      ]
+      const batchPreview = await client.callTool({
+        name: 'ihc_preview_purchase_invoices_batch',
+        arguments: { invoices: batchArgs }
+      })
+      const bp = batchPreview.structuredContent as {
+        allValid: boolean
+        items: { previewToken: string }[]
+      }
+      expect(bp.allValid).toBe(true)
+
+      const batchCreated = await client.callTool({
+        name: 'ihc_create_purchase_invoices_batch',
+        arguments: {
+          confirm: true,
+          invoices: batchArgs.map((inv, idx) => ({
+            ...inv,
+            previewToken: bp.items[idx]?.previewToken ?? ''
+          }))
+        }
+      })
+      expect(batchCreated.structuredContent).toMatchObject({
+        completed: true,
+        submittedCount: 2,
+        invoiceIds: [9001, 9002],
+        invoiceNumbers: [1599, 1600]
+      })
+    } finally {
+      await Promise.all([client.close(), server.close()])
+    }
+  })
+
+  it('downloads merged PDF defaulting to ar, serves resource, and renders prompt', async () => {
     const { client, server } = await connectInMemoryMcp()
     try {
       const pdf = await client.callTool({
         name: 'ihc_download_invoice_pdf',
         arguments: {
-          invoiceId: 9001,
-          language: 'fr',
+          invoiceIds: [9001, 9002],
           outputDir: '/tmp/ihc-out'
         }
       })
       expect(pdf.structuredContent).toMatchObject({
         documentType: 'invoice',
-        language: 'fr',
+        language: 'ar',
         documentId: 9001,
-        filename: 'purchase-invoice-9001-fr.pdf'
+        documentIds: [9001, 9002],
+        invoiceCount: 2,
+        filename: 'purchase-invoices-9001-to-9002-ar.pdf'
       })
 
       const resource = await client.readResource({ uri: DEFAULTS_RESOURCE_URI })

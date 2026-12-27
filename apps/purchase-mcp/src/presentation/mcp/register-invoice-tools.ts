@@ -21,6 +21,7 @@ import {
   updateInvoiceOutput,
   updateLineInputSchema
 } from './invoice-schemas'
+import { registerBatchTools } from './register-batch-tools'
 
 const previewInvoiceInputSchema = {
   ...invoiceHeaderInputSchema,
@@ -212,6 +213,7 @@ export function registerInvoiceTools(
 ): void {
   registerPreviewInvoice(server, invoices)
   registerCreateInvoice(server, invoices)
+  registerBatchTools(server, invoices)
   registerUpdateInvoice(server, invoices)
   registerDeleteInvoice(server, invoices)
   registerDownloadInvoicePdf(server, pdfs)

@@ -25,9 +25,9 @@ export function registerIhcPrompts(server: McpServer): void {
         '2. Call ihc_search_suppliers to find the exact ERP supplierId. Never invent IDs.',
         '3. Call ihc_search_items to find each exact ERP itemId (default unit and requiresExpiryDate are auto-filled by preview/create). If any item is ambiguous or returns 0 matches, try shorter words or ask me.',
         '4. Omit optional defaults (invoiceSeries=1, warehouseId=144 Main Store, currency=DZ, Cash) unless I ask to override them. Never touch warehouse stock.',
-        '5. Call ihc_preview_purchase_invoice and show a clear markdown table of header, lines, net total, and warnings.',
-        '6. STOP and wait for my explicit approval before calling ihc_create_purchase_invoice with confirm=true and the exact previewToken (for multiple invoices, create one at a time in order).',
-        '7. After saving, offer to download the official PDF via ihc_download_invoice_pdf (ar, fr, or en).'
+        '5. Call ihc_preview_purchase_invoice (or ihc_preview_purchase_invoices_batch for multiple invoices in chronological order) and show a clear markdown table of headers, lines, net totals, duplicates, and warnings.',
+        '6. STOP and wait for my explicit approval before calling ihc_create_purchase_invoice (or ihc_create_purchase_invoices_batch for batches) with confirm=true and the exact previewToken(s).',
+        '7. After saving, offer to download the official PDF via ihc_download_invoice_pdf (defaults to ar; pass invoiceIds for one merged PDF across a batch).'
       ])
   )
 }
