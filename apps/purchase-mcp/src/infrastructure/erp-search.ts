@@ -3,36 +3,12 @@ import { z } from 'zod'
 
 import type { ErpItemOption, ErpSupplierOption, SearchItemsQuery } from '../application'
 import { McpDomainError } from '../domain'
-import { mapItemOption, mapSupplierOption } from './purchase-mappers'
+import { flexNum, flexStr, mapItemOption, mapSupplierOption } from './purchase-mappers'
 
 const ITEM_SEARCH_PAGE_SIZE = 25
 const SUPPLIER_SEARCH_LIMIT = 50
 const MAX_SEARCH_TOKENS = 5
 const ARABIC_CHAR_RE = /[\u0600-\u06FF]/
-
-const flexStr = z
-  .union([z.string(), z.number(), z.null()])
-  .optional()
-  .transform((v) => {
-    if (typeof v === 'string') {
-      return v
-    }
-    return typeof v === 'number' ? String(v) : ''
-  })
-
-const flexNum = z
-  .union([z.number(), z.string(), z.null()])
-  .optional()
-  .transform((v) => {
-    if (typeof v === 'number' && Number.isFinite(v)) {
-      return v
-    }
-    if (typeof v === 'string' && v.trim().length > 0) {
-      const parsed = Number(v)
-      return Number.isFinite(parsed) ? parsed : null
-    }
-    return null
-  })
 
 const uomRefSchema = z.object({ Id: flexNum, Name: flexStr }).nullable().optional()
 

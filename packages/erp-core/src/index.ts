@@ -1,3 +1,4 @@
+export { asArray, asNum, asObjectOrNull, asStr } from './coerce'
 export {
   isBelowMinimumShelfLife,
   isoToDmy,

@@ -1,3 +1,4 @@
+import { asNum, asStr } from '@ihc/erp-core'
 import { z } from 'zod'
 
 import type {
@@ -65,29 +66,8 @@ const REFERENCE_BUILDERS: Record<
   })
 }
 
-const flexStr = z
-  .union([z.string(), z.number(), z.null()])
-  .optional()
-  .transform((v) => {
-    if (typeof v === 'string') {
-      return v
-    }
-    return typeof v === 'number' ? String(v) : ''
-  })
-
-const flexNum = z
-  .union([z.number(), z.string(), z.null()])
-  .optional()
-  .transform((v) => {
-    if (typeof v === 'number' && Number.isFinite(v)) {
-      return v
-    }
-    if (typeof v === 'string' && v.trim().length > 0) {
-      const parsed = Number(v)
-      return Number.isFinite(parsed) ? parsed : null
-    }
-    return null
-  })
+export const flexStr = z.unknown().optional().transform(asStr)
+export const flexNum = z.unknown().optional().transform(asNum)
 
 const rawLookupSchema = z
   .object({

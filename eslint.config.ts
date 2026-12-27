@@ -210,6 +210,7 @@ export default defineConfig(
   {
     // Shared pure primitives in @ihc/erp-core stay IO-free
     files: [
+      'packages/erp-core/src/coerce.ts',
       'packages/erp-core/src/dates.ts',
       'packages/erp-core/src/errors.ts',
       'packages/erp-core/src/files.ts',

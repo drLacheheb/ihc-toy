@@ -1,3 +1,5 @@
+import { asArray, asNum, asObjectOrNull, asStr } from '@ihc/erp-core'
+
 export interface InvoiceMasterSummary {
   readonly invoiceId: number
   readonly invoiceNumber: number | null
@@ -36,18 +38,11 @@ export interface InvoiceDetailSummary {
   readonly notes: string
 }
 
-function readNested(row: Record<string, unknown>, key: string): Record<string, unknown> | null {
-  const val = row[key]
-  return typeof val === 'object' && val !== null && !Array.isArray(val)
-    ? (val as Record<string, unknown>)
-    : null
-}
-
 function readString(row: Record<string, unknown>, keys: readonly string[]): string {
   for (const key of keys) {
-    const val = row[key]
-    if (typeof val === 'string' && val.trim().length > 0) {
-      return val.trim()
+    const val = asStr(row[key]).trim()
+    if (val.length > 0) {
+      return val
     }
   }
   return ''
@@ -55,28 +50,18 @@ function readString(row: Record<string, unknown>, keys: readonly string[]): stri
 
 function readNumber(row: Record<string, unknown>, keys: readonly string[]): number | null {
   for (const key of keys) {
-    const val = row[key]
-    if (typeof val === 'number' && Number.isFinite(val)) {
+    const val = asNum(row[key])
+    if (val !== null) {
       return val
-    }
-    if (typeof val === 'string' && val.trim().length > 0) {
-      const parsed = Number(val)
-      if (Number.isFinite(parsed)) {
-        return parsed
-      }
     }
   }
   return null
 }
 
 function asRecordList(value: unknown): Record<string, unknown>[] {
-  if (!Array.isArray(value)) {
-    return []
-  }
-  return value.filter(
-    (item): item is Record<string, unknown> =>
-      typeof item === 'object' && item !== null && !Array.isArray(item)
-  )
+  return asArray(value)
+    .map(asObjectOrNull)
+    .filter((item): item is Record<string, unknown> => item !== null)
 }
 
 export function extractMasterRows(raw: Record<string, unknown>): Record<string, unknown>[] {
@@ -125,7 +110,7 @@ function readNestedNumber(
   nestedKey: string,
   fallbackKeys: readonly string[]
 ): number | null {
-  const nested = readNested(row, nestedKey)
+  const nested = asObjectOrNull(row[nestedKey])
   const nestedVal = nested ? readNumber(nested, ['Id']) : null
   return nestedVal ?? readNumber(row, fallbackKeys)
 }
@@ -135,7 +120,7 @@ function readNestedString(
   spec: { readonly key: string; readonly field: string },
   fallbackKeys: readonly string[]
 ): string {
-  const nested = readNested(row, spec.key)
+  const nested = asObjectOrNull(row[spec.key])
   const nestedVal = nested ? readString(nested, [spec.field]) : ''
   return nestedVal || readString(row, fallbackKeys)
 }
