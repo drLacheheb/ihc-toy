@@ -54,6 +54,18 @@ const SAMPLE_BY_ID = [
   }
 ]
 
+function routeSupplierSearch(text: string): Response {
+  if (text === 'اميره') {
+    return jsonResponse([
+      { Id: 591, Name: 'شركة اميره للتوزيع', Code: 'MF074', Organization: '---' }
+    ])
+  }
+  if (text === 'موسي' || text === 'محمود') {
+    return jsonResponse([{ Id: 754, Name: 'بن موسي محمود', Code: 'MF090', Organization: '---' }])
+  }
+  return jsonResponse([])
+}
+
 function routeSearchRequest(url: URL, init: RequestInit | undefined): Response {
   if (url.pathname === '/Account/LogOn') {
     return init?.method === 'POST'
@@ -61,12 +73,7 @@ function routeSearchRequest(url: URL, init: RequestInit | undefined): Response {
       : new Response('<html></html>', { status: 200 })
   }
   if (url.pathname === '/Contact/ContactsSupplierAll') {
-    const text = url.searchParams.get('text') ?? ''
-    const rows =
-      text === 'اميره'
-        ? [{ Id: 591, Name: 'شركة اميره للتوزيع', Code: 'MF074', Organization: '---' }]
-        : []
-    return jsonResponse(rows)
+    return routeSupplierSearch(url.searchParams.get('text') ?? '')
   }
   if (url.pathname === '/Item/SelectItems') {
     return jsonResponse(SAMPLE_SELECT_ITEMS)
@@ -93,6 +100,9 @@ describe('ERP substring and Arabic search', () => {
   it('builds Kendo substring filters with Arabic variants and sanitizes special characters', () => {
     expect(buildArabicSearchVariants('amira')).toEqual(['amira'])
     expect(buildArabicSearchVariants('اميرة')).toEqual(['اميرة', 'اميره', 'أميرة', 'أميره'])
+    expect(buildArabicSearchVariants('تليتلي')).toEqual(['تليتلي', 'تليتلى'])
+    expect(buildArabicSearchVariants('معدانى')).toEqual(['معدانى', 'معداني'])
+    expect(buildArabicSearchVariants('بن موسى')).toEqual(['بن موسى', 'بن موسي'])
 
     const latinFilter = buildSelectItemsFilter({ text: "amira'~", onlyInventoryItems: true })
     expect(latinFilter).toBe(
@@ -123,6 +133,10 @@ describe('ERP substring and Arabic search', () => {
     const multiWordSuppliers = await gw.searchSuppliers({ text: 'شركة اميرة' })
     expect(multiWordSuppliers).toHaveLength(1)
     expect(multiWordSuppliers[0]?.id).toBe(591)
+
+    const yaSuppliers = await gw.searchSuppliers({ text: 'بن موسى محمود' })
+    expect(yaSuppliers).toHaveLength(1)
+    expect(yaSuppliers[0]?.id).toBe(754)
 
     const items = await gw.searchItems({ text: 'اميرة' })
     expect(items).toHaveLength(1)

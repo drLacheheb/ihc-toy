@@ -55,6 +55,23 @@ const selectItemRowSchema = z
   })
   .loose()
 
+function toggleWordFinalYa(text: string): string {
+  return text.replace(/(ي|ى)(?=\s|$)/g, (ch) => (ch === 'ي' ? 'ى' : 'ي'))
+}
+
+function addSuffixVariants(variants: Set<string>, text: string): void {
+  if (text.includes('ة')) {
+    variants.add(text.replace(/ة/g, 'ه'))
+  }
+  if (text.includes('ه')) {
+    variants.add(text.replace(/ه/g, 'ة'))
+  }
+  const toggledYa = toggleWordFinalYa(text)
+  if (toggledYa !== text) {
+    variants.add(toggledYa)
+  }
+}
+
 export function buildArabicSearchVariants(raw: string): string[] {
   const base = raw.trim()
   if (base.length === 0 || !ARABIC_CHAR_RE.test(base)) {
@@ -63,22 +80,14 @@ export function buildArabicSearchVariants(raw: string): string[] {
   const variants = new Set<string>([base])
   const plainAlef = base.replace(/[أإآ]/g, 'ا')
   variants.add(plainAlef)
-  const addTaMarbutaToggle = (text: string): void => {
-    if (text.includes('ة')) {
-      variants.add(text.replace(/ة/g, 'ه'))
-    }
-    if (text.includes('ه')) {
-      variants.add(text.replace(/ه/g, 'ة'))
-    }
-  }
-  addTaMarbutaToggle(base)
-  addTaMarbutaToggle(plainAlef)
+  addSuffixVariants(variants, base)
+  addSuffixVariants(variants, plainAlef)
   if (plainAlef.startsWith('ا')) {
     const withHamza = `أ${plainAlef.slice(1)}`
     variants.add(withHamza)
-    addTaMarbutaToggle(withHamza)
+    addSuffixVariants(variants, withHamza)
   }
-  return [...variants].slice(0, 4)
+  return [...variants].slice(0, 6)
 }
 
 function sanitizeKendoValue(text: string): string {
@@ -158,7 +167,7 @@ function mapSelectItemRow(raw: unknown): ErpItemOption {
 }
 
 function normalizeForMatch(value: string): string {
-  return value.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه')
+  return value.toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي')
 }
 
 async function fetchSupplierVariants(
