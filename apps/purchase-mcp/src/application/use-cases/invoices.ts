@@ -19,6 +19,7 @@ import {
   assertNoValidationErrors,
   assertPreviewTokenMatches,
   buildValidationPreview,
+  checkLiveRedundancy,
   fetchCreatedInvoiceNumber,
   hydrateInvoiceInput,
   runLiveValidationChecks
@@ -52,6 +53,7 @@ export interface PreviewLineSummary {
   readonly expiryDate: string | null
   readonly batch: string
   readonly lot: string
+  readonly notes: string
 }
 
 export interface PreviewInvoiceResult {
@@ -74,6 +76,7 @@ export interface PreviewInvoiceResult {
     readonly invoiceSeries: number
     readonly warehouseId: number | null
     readonly recipientId: number | null
+    readonly notes: string
     readonly lines: PreviewLineSummary[]
   }
 }
@@ -197,6 +200,20 @@ function buildExpiryOverrideResult(
   }
 }
 
+async function validateInvoiceForCreate(
+  deps: InvoiceUseCasesDeps,
+  invoice: PurchaseInvoice
+): Promise<{
+  errors: ValidationIssue[]
+  warnings: ValidationIssue[]
+}> {
+  const { errors, warnings } = validateInvoiceLocally(invoice)
+  if (deps.erp.isConfigured) {
+    await checkLiveRedundancy(deps.erp, invoice, { errors, warnings, checks: [] })
+  }
+  return { errors, warnings }
+}
+
 async function executeCreate(
   deps: InvoiceUseCasesDeps,
   input: CreateInvoiceInput
@@ -204,7 +221,7 @@ async function executeCreate(
   assertCreateGuards(input)
   const hydrated = await hydrateInvoiceInput(deps.erp, input)
   const invoice = buildPurchaseInvoice(hydrated, deps.defaults)
-  const { errors, warnings } = await validateInvoice(deps, invoice)
+  const { errors, warnings } = await validateInvoiceForCreate(deps, invoice)
   assertNoValidationErrors(errors)
   assertPreviewTokenMatches(invoice, input.previewToken)
   const continueToSave = input.allowShortShelfLife ?? false

@@ -96,19 +96,19 @@ describe('ERP application use cases', () => {
     })
   })
 
-  it('auto-hydrates missing unit and supplier names, flags warnings, and handles shelf-life approval', async () => {
-    const { erp, invoices } = setupUseCases()
-    erp.requireExpiryOverride = true
-
+  it('auto-hydrates missing unit, notes, and supplier names and flags warnings', async () => {
+    const { invoices } = setupUseCases()
     const minimalPreview = await invoices.previewInvoice({
       supplierId: 42,
       supplierInvoiceNumber: 'FAC-AUTO-1',
       invoiceDate: '2026-12-24',
-      lines: [{ itemId: 3002, quantity: 3, unitPrice: 400 }]
+      notes: 'Supplier header note',
+      lines: [{ itemId: 3002, quantity: 3, unitPrice: 400, notes: 'Paper item note' }]
     })
     expect(minimalPreview.isValid).toBe(true)
     expect(minimalPreview.preview.invoiceSeries).toBe(1)
     expect(minimalPreview.preview.supplierName).toBe('PharmaDist DZ')
+    expect(minimalPreview.preview.notes).toBe('Supplier header note')
     expect(minimalPreview.totals).toEqual({
       lineCount: 1,
       subtotal: 1200,
@@ -122,7 +122,8 @@ describe('ERP application use cases', () => {
       unitId: 1,
       unitName: 'Pack',
       subtotal: 1200,
-      netTotal: 1200
+      netTotal: 1200,
+      notes: 'Paper item note'
     })
     expect(minimalPreview.nextAction).toContain('STOP')
     expect(minimalPreview.previewToken).toMatch(/^pv_[0-9a-f]{16}$/)
@@ -133,10 +134,16 @@ describe('ERP application use cases', () => {
     expect(dupReport.errors.some((e) => e.code === 'duplicate_supplier_invoice')).toBe(true)
     expect(dupReport.warnings.some((w) => w.code === 'price_variance')).toBe(true)
     expect(dupReport.warnings.some((w) => w.code === 'short_shelf_life')).toBe(true)
+  })
+
+  it('skips redundant price fetches on create and handles shelf-life approval', async () => {
+    const { erp, invoices } = setupUseCases()
+    erp.requireExpiryOverride = true
 
     const validInput = sampleInvoiceInput('FAC-2026-999')
     const validPreview = await invoices.previewInvoice(validInput)
     const token = validPreview.previewToken ?? ''
+    const callsBeforeCreate = erp.lastUnitPriceCalls
     const firstAttempt = await invoices.createInvoice({
       ...validInput,
       previewToken: token,
@@ -144,6 +151,7 @@ describe('ERP application use cases', () => {
     })
     expect(firstAttempt.needsShortShelfLifeApproval).toBe(true)
     expect(firstAttempt.created).toBe(false)
+    expect(erp.lastUnitPriceCalls).toBe(callsBeforeCreate)
 
     const finalSubmit = await invoices.createInvoice({
       ...validInput,

@@ -34,6 +34,7 @@ export class FakeErpGateway implements IErpGateway {
     documentIds: readonly number[]
     language: ReportLanguage
   }[] = []
+  lastUnitPriceCalls = 0
 
   readonly suppliers: ErpSupplierOption[] = [
     { id: 42, name: 'PharmaDist DZ', code: 'SUP-042', organization: 'PharmaDist' },
@@ -140,6 +141,7 @@ export class FakeErpGateway implements IErpGateway {
   }
 
   getItemLastUnitPrice(input: { itemId: number; unitId: number }): Promise<number | null> {
+    this.lastUnitPriceCalls += 1
     return Promise.resolve(input.itemId === 3001 ? 120 : 400)
   }
 

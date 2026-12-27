@@ -136,7 +136,8 @@ export const previewLineSummaryOutput = z.object({
   netTotal: z.number(),
   expiryDate: z.string().nullable(),
   batch: z.string(),
-  lot: z.string()
+  lot: z.string(),
+  notes: z.string()
 })
 
 export const previewInvoiceOutput = z.object({
@@ -159,6 +160,7 @@ export const previewInvoiceOutput = z.object({
     invoiceSeries: z.number().int(),
     warehouseId: z.number().int().nullable(),
     recipientId: z.number().int().nullable(),
+    notes: z.string(),
     lines: z.array(previewLineSummaryOutput)
   })
 })

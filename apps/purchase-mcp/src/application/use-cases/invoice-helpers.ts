@@ -111,41 +111,78 @@ export async function hydrateInvoiceInput<T extends PurchaseInvoiceInput>(
   }
 }
 
+export async function checkLiveRedundancy(
+  erp: IErpGateway,
+  invoice: PurchaseInvoice,
+  out: { errors: ValidationIssue[]; warnings: ValidationIssue[]; checks: string[] }
+): Promise<void> {
+  if (!invoice.supplierId || invoice.supplierInvoiceNumber.trim().length === 0) {
+    return
+  }
+  try {
+    const dup = await erp.validateInvoiceRedundancy({
+      supplierId: invoice.supplierId,
+      supplierInvoiceNumber: invoice.supplierInvoiceNumber.trim()
+    })
+    out.checks.push('ValidateInvoiceRedundancy')
+    if (!dup.isUnique) {
+      out.errors.push({
+        severity: 'error',
+        code: 'duplicate_supplier_invoice',
+        field: 'supplierInvoiceNumber',
+        lineNumber: null,
+        message:
+          dup.message ||
+          `Supplier invoice "${invoice.supplierInvoiceNumber}" already exists for supplier ${String(invoice.supplierId)}.`
+      })
+    }
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error)
+    out.warnings.push({
+      severity: 'warning',
+      code: 'live_redundancy_check_skipped',
+      field: 'supplierInvoiceNumber',
+      lineNumber: null,
+      message: `Live duplicate check skipped: ${msg}`
+    })
+  }
+}
+
 export async function runLiveValidationChecks(
   erp: IErpGateway,
   invoice: PurchaseInvoice,
   out: { errors: ValidationIssue[]; warnings: ValidationIssue[]; checks: string[] }
 ): Promise<void> {
-  if (invoice.supplierId && invoice.supplierInvoiceNumber.trim().length > 0) {
-    try {
-      const dup = await erp.validateInvoiceRedundancy({
-        supplierId: invoice.supplierId,
-        supplierInvoiceNumber: invoice.supplierInvoiceNumber.trim()
-      })
-      out.checks.push('ValidateInvoiceRedundancy')
-      if (!dup.isUnique) {
-        out.errors.push({
-          severity: 'error',
-          code: 'duplicate_supplier_invoice',
-          field: 'supplierInvoiceNumber',
-          lineNumber: null,
-          message:
-            dup.message ||
-            `Supplier invoice "${invoice.supplierInvoiceNumber}" already exists for supplier ${String(invoice.supplierId)}.`
-        })
-      }
-    } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : String(error)
-      out.warnings.push({
-        severity: 'warning',
-        code: 'live_redundancy_check_skipped',
-        field: 'supplierInvoiceNumber',
-        lineNumber: null,
-        message: `Live duplicate check skipped: ${msg}`
+  await Promise.all([
+    checkLiveRedundancy(erp, invoice, out),
+    checkLinePriceAnomalies(erp, invoice, out)
+  ])
+}
+
+async function fetchUniqueLastPrices(
+  erp: IErpGateway,
+  invoice: PurchaseInvoice
+): Promise<Map<string, number | null>> {
+  const keys = new Map<string, { itemId: number; unitId: number }>()
+  for (const line of invoice.lines) {
+    if (line.action !== 'remove' && line.lastUnitPrice === null && line.itemId && line.unitId) {
+      keys.set(`${String(line.itemId)}:${String(line.unitId)}`, {
+        itemId: line.itemId,
+        unitId: line.unitId
       })
     }
   }
-  await checkLinePriceAnomalies(erp, invoice, out)
+  const resolved = new Map<string, number | null>()
+  await Promise.all(
+    [...keys.entries()].map(async ([key, pair]) => {
+      try {
+        resolved.set(key, await erp.getItemLastUnitPrice(pair))
+      } catch {
+        // Best-effort price anomaly check; skip failed line lookup cleanly.
+      }
+    })
+  )
+  return resolved
 }
 
 export async function checkLinePriceAnomalies(
@@ -153,26 +190,19 @@ export async function checkLinePriceAnomalies(
   invoice: PurchaseInvoice,
   out: { warnings: ValidationIssue[]; checks: string[] }
 ): Promise<void> {
-  let fetchedLive = false
+  const fetched = await fetchUniqueLastPrices(erp, invoice)
   for (const line of invoice.lines) {
     if (line.action === 'remove') {
       continue
     }
-    let lastPrice = line.lastUnitPrice
-    if (lastPrice === null && line.itemId && line.unitId) {
-      try {
-        lastPrice = await erp.getItemLastUnitPrice({ itemId: line.itemId, unitId: line.unitId })
-        fetchedLive = true
-      } catch {
-        break
-      }
-    }
+    const key = line.itemId && line.unitId ? `${String(line.itemId)}:${String(line.unitId)}` : ''
+    const lastPrice = line.lastUnitPrice ?? fetched.get(key) ?? null
     const warning = checkPriceVarianceWarning(line, lastPrice)
     if (warning) {
       out.warnings.push(warning)
     }
   }
-  if (fetchedLive) {
+  if (fetched.size > 0) {
     out.checks.push('GetItemLastUnitPrice')
   }
 }
@@ -195,7 +225,8 @@ export function buildValidationPreview(invoice: PurchaseInvoice): PreviewInvoice
     netTotal: line.computed.net,
     expiryDate: line.expiryDate,
     batch: line.batch,
-    lot: line.lot
+    lot: line.lot,
+    notes: line.notes
   }))
   return {
     supplierId: invoice.supplierId,
@@ -208,6 +239,7 @@ export function buildValidationPreview(invoice: PurchaseInvoice): PreviewInvoice
     invoiceSeries: invoice.invoiceSeries,
     warehouseId: invoice.warehouseId,
     recipientId: invoice.recipientId,
+    notes: invoice.notes,
     lines
   }
 }
