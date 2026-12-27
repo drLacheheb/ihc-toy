@@ -135,8 +135,7 @@ export default defineConfig(
                 'node:fs',
                 'node:fs/*',
                 'node:path',
-                'node:sqlite',
-                'node:crypto'
+                'node:sqlite'
               ],
               message:
                 'MCP domain layer must stay pure and independent of SDK, HTTP, disk, or outer layers.'
@@ -168,8 +167,7 @@ export default defineConfig(
                 'node:fs',
                 'node:fs/*',
                 'node:path',
-                'node:sqlite',
-                'node:crypto'
+                'node:sqlite'
               ],
               message:
                 'MCP application layer must depend on domain and ports, never SDK, HTTP, disk, or infrastructure.'

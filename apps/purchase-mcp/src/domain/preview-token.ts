@@ -1,13 +1,6 @@
-import type { PurchaseInvoice } from './types'
+import { createHash } from 'node:crypto'
 
-function fnv1a32(input: string, seed: number): string {
-  let hash = seed >>> 0
-  for (let i = 0; i < input.length; i += 1) {
-    hash ^= input.charCodeAt(i)
-    hash = Math.imul(hash, 0x01000193) >>> 0
-  }
-  return hash.toString(16).padStart(8, '0')
-}
+import type { PurchaseInvoice } from './types'
 
 function canonicalInvoicePayload(invoice: PurchaseInvoice): string {
   const activeLines = invoice.lines
@@ -41,8 +34,6 @@ function canonicalInvoicePayload(invoice: PurchaseInvoice): string {
 }
 
 export function computePreviewToken(invoice: PurchaseInvoice): string {
-  const canonical = canonicalInvoicePayload(invoice)
-  const partA = fnv1a32(canonical, 0x811c9dc5)
-  const partB = fnv1a32(`ihc:${canonical}`, 0x9e3779b9)
-  return `pv_${partA}${partB}`
+  const digest = createHash('sha256').update(canonicalInvoicePayload(invoice)).digest('hex')
+  return `pv_${digest.slice(0, 16)}`
 }
