@@ -1,16 +1,22 @@
 import process from 'node:process'
 
 import { KeyringSecretStore } from '@ihc/keychain/keyring'
+import { handleSshHostCli } from '@ihc/ssh-core/cli'
 import { resolveRuntimeHosts } from '@ihc/ssh-core/config'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 
 import { buildPowerShellSshMcpServer } from './container'
 import { readRuntimeConfig } from './infrastructure/config'
-import { handleHostCli } from './infrastructure/host-cli'
 
 async function main(): Promise<void> {
   const baseConfig = readRuntimeConfig(process.env)
-  if (await handleHostCli(process.argv.slice(2), baseConfig)) {
+  if (
+    await handleSshHostCli(process.argv.slice(2), {
+      config: baseConfig,
+      os: 'windows',
+      cliName: 'powershell-ssh-mcp'
+    })
+  ) {
     return
   }
   const hosts = await resolveRuntimeHosts(baseConfig, new KeyringSecretStore(), 'windows')
