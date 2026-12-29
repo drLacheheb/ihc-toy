@@ -78,7 +78,7 @@ ERP_DRY_RUN=true npx @modelcontextprotocol/inspector ihc-purchase-mcp
 ```bash
 git tag ihc-purchase-mcp@0.2.0
 git push origin main ihc-purchase-mcp@0.2.0
-gh release create ihc-purchase-mcp@0.2.0 --title "ihc-purchase-mcp@0.2.0" --generate-notes
+gh release create ihc-purchase-mcp@0.2.0 --title ihc-purchase-mcp@0.2.0 --notes "Release summary"
 ```
 
 ## MCP Surface

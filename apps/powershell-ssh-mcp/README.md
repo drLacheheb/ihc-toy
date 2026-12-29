@@ -2,62 +2,46 @@
 
 AST-guarded PowerShell over SSH MCP server backed by `@ihc/powershell-core`, `@ihc/ssh-core` (`ssh2`), and `@ihc/keychain` (`@napi-rs/keyring`, wrapping Rust `keyring-rs`).
 
-- **Cross-platform OS keychain (zero `.env` or `mcp_config.json` passwords):** SSH passwords are read in memory at connection time from Windows Credential Manager, macOS Keychain, or Linux Secret Service (KDE Wallet or GNOME Keyring).
-- **No hardcoded hosts:** configured hosts are loaded strictly from `SSH_HOSTS_FILE` or `SSH_HOSTS_JSON`.
+- **Zero config files or secrets in `mcp_config.json`:** SSH host profiles and passwords are stored in your OS secure keychain (Windows Credential Manager, macOS Keychain, or Linux Secret Service such as KDE Wallet or GNOME Keyring).
 - **Read-only and write separation:** `pwsh_run_readonly` validates scripts locally with `tree-sitter-pwsh` before SSH connects; `pwsh_run_write` checks syntax locally, carries `destructiveHint: true`, and requires `confirm: true`.
 
-## 1. Define Your Local Hosts File (Outside Git)
+## 1. Install (GitHub Releases)
 
-Example `~/.config/ssh-mcp/hosts.json`:
-
-```json
-[
-  {
-    "alias": "app-01",
-    "host": "192.0.2.10",
-    "port": 22,
-    "username": "ops",
-    "os": "windows",
-    "description": "Primary application server"
-  }
-]
-```
-
-## 2. Build
+Requires **Node.js `>= 22`** on Linux, macOS, or Windows:
 
 ```bash
-pnpm --filter powershell-ssh-mcp build
+npm install -g https://github.com/drLacheheb/ihc-toy/releases/download/powershell-ssh-mcp@0.2.0/powershell-ssh-mcp.tgz
 ```
 
-## 3. Store the SSH Password Once in Your OS Keychain
+## 2. Add a Host Once in Your OS Keychain
 
-Works identically on Linux, macOS, and Windows (prompts without echoing):
+Works identically on Linux, macOS, and Windows (prompts for alias, host, port, username, optional description, and hidden password):
 
 ```bash
-SSH_HOSTS_FILE=~/.config/ssh-mcp/hosts.json node apps/powershell-ssh-mcp/dist/index.js --set-password app-01
+powershell-ssh-mcp --add-host
 ```
 
-To remove a stored password later:
+Manage stored hosts and passwords anytime:
 
 ```bash
-SSH_HOSTS_FILE=~/.config/ssh-mcp/hosts.json node apps/powershell-ssh-mcp/dist/index.js --delete-password app-01
+powershell-ssh-mcp --list-hosts
+powershell-ssh-mcp --set-password <alias>
+powershell-ssh-mcp --remove-host <alias>
 ```
 
-## 4. MCP Client Configuration (Zero Secrets)
+## 3. MCP Client Configuration (Zero Env Vars or Secrets)
 
 ```json
 {
   "mcpServers": {
     "powershell-ssh": {
-      "command": "node",
-      "args": ["/path/to/ihc-toy/apps/powershell-ssh-mcp/dist/index.js"],
-      "env": {
-        "SSH_HOSTS_FILE": "/home/youruser/.config/ssh-mcp/hosts.json"
-      }
+      "command": "powershell-ssh-mcp"
     }
   }
 }
 ```
+
+> Optional automation override: if `SSH_HOSTS_FILE` or `SSH_HOSTS_JSON` is set in `env`, it overrides the keychain host list while passwords are still read from the OS keychain.
 
 ## Tools
 
@@ -67,18 +51,16 @@ SSH_HOSTS_FILE=~/.config/ssh-mcp/hosts.json node apps/powershell-ssh-mcp/dist/in
 | `pwsh_run_readonly` | Read-only | Validates a PowerShell script locally as read-only via `tree-sitter-pwsh` and executes. |
 | `pwsh_run_write`    | Write     | Validates PowerShell syntax locally and executes state-changing scripts when confirmed. |
 
-## Install & Release (GitHub Releases)
-
-Install a specific per-app release tag:
+## Local Build & Release
 
 ```bash
-npm install -g https://github.com/drLacheheb/ihc-toy/releases/download/powershell-ssh-mcp@0.1.0/powershell-ssh-mcp.tgz
+pnpm --filter powershell-ssh-mcp build
 ```
 
 Publish a new independent release of `powershell-ssh-mcp`:
 
 ```bash
-git tag powershell-ssh-mcp@0.1.0
-git push origin main powershell-ssh-mcp@0.1.0
-gh release create powershell-ssh-mcp@0.1.0 --title "powershell-ssh-mcp@0.1.0" --generate-notes
+git tag powershell-ssh-mcp@0.2.0
+git push origin main powershell-ssh-mcp@0.2.0
+gh release create powershell-ssh-mcp@0.2.0 --title powershell-ssh-mcp@0.2.0 --notes "Release summary"
 ```
