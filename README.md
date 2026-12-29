@@ -1,27 +1,20 @@
 # IHC Power-User Toys
 
-Multi-app **pnpm workspace monorepo** of stateless [Model Context Protocol (MCP)](https://modelcontextprotocol.io) power-user tools for **IHC** ERP workflows, built around **Clean Architecture**, **Clean Code**, and **MCP Tool Design**.
+Multi-app **pnpm workspace monorepo** of stateless [Model Context Protocol (MCP)](https://modelcontextprotocol.io) power-user tools built around **Clean Architecture**, **Clean Code**, **OS keychain credentials**, and **MCP Tool Design**.
 
 ## Workspace Layout
 
 ```text
 ihc-toy/
 ├── apps/
-│   └── purchase-mcp/         # Purchase Invoices MCP (ihc-purchase-mcp)
-│       ├── src/
-│       │   ├── domain/       # Pure business rules (zero I/O, zero SDK)
-│       │   ├── application/  # Ports + task-shaped use cases
-│       │   ├── infrastructure/ # Authenticated HTTP ERP gateway + Zod mappers
-│       │   ├── presentation/ # Humble MCP SDK registration + Zod schemas
-│       │   ├── container.ts  # DI wiring
-│       │   └── index.ts      # Stdio entrypoint
-│       ├── build.ts          # Single-file esbuild bundle -> dist/index.js
-│       └── test/             # Unit, HTTP gateway, and InMemoryTransport tests
+│   ├── purchase-mcp/         # Purchase Invoices MCP (ihc-purchase-mcp)
+│   └── powershell-ssh-mcp/   # AST-guarded PowerShell over SSH MCP (powershell-ssh-mcp)
 ├── packages/
-│   ├── erp-core/             # @ihc/erp-core — shared dates, errors, nested form serializer,
-│   │                         #   ErpHttpSession (cookie auth + auto-relogin), env config
-│   └── mcp-kit/              # @ihc/mcp-kit — structuredToolResult, executeTool,
-│                             #   safety annotations, userPromptResult, esbuild bundler
+│   ├── erp-core/             # @ihc/erp-core: dates, errors, nested forms, ErpHttpSession
+│   ├── keychain/             # @ihc/keychain: cross-platform OS keychain (@napi-rs/keyring)
+│   ├── mcp-kit/              # @ihc/mcp-kit: tool wrappers, annotations, version, esbuild helper
+│   ├── powershell-core/      # @ihc/powershell-core: tree-sitter-pwsh WASM AST validator + SSH runner
+│   └── ssh-core/             # @ihc/ssh-core: ssh2 transport, host allowlist config, secret redactor
 ├── docs/                     # Engineering references (Clean Architecture, Clean Code, MCP, Testing, Git)
 ├── scripts/release/          # Multi-app GitHub Release + local .tgz pack automation
 ├── .github/workflows/        # CI verification + GitHub Release asset publisher
@@ -34,19 +27,11 @@ ihc-toy/
 ## Quick Start
 
 ```bash
-cd /home/drlacheheb/Developer/ihc-toy
 pnpm install
 pnpm check
 ```
 
-Link the Purchase Invoice MCP onto your `$PATH`:
-
-```bash
-pnpm build:purchase
-ln -sf "$(pwd)/apps/purchase-mcp/dist/index.js" ~/.local/bin/ihc-purchase-mcp
-```
-
-See [apps/purchase-mcp/README.md](apps/purchase-mcp/README.md) for the full Antigravity `mcp_config.json` setup (Linux/macOS & Windows), dry-run verification, and tool reference.
+See [apps/purchase-mcp/README.md](apps/purchase-mcp/README.md) and [apps/powershell-ssh-mcp/README.md](apps/powershell-ssh-mcp/README.md) for OS keychain setup and zero-secret `mcp_config.json` examples.
 
 ## Workspace Commands
 
@@ -58,13 +43,13 @@ See [apps/purchase-mcp/README.md](apps/purchase-mcp/README.md) for the full Anti
 | `pnpm test`                         | Run Vitest suites across all `packages/*` and `apps/*` + release tests     |
 | `pnpm test:automation`              | Run `node:test` suites for `scripts/release/`                              |
 | `pnpm test:coverage`                | Run Vitest suites with V8 code coverage reports                            |
-| `pnpm build`                        | Build standalone single-file `dist/index.js` bundles for every app         |
+| `pnpm build`                        | Build standalone `dist/index.js` bundles for every app                     |
 | `pnpm release:pack`                 | Build and pack `release/<app>.tgz` + `.sha256` locally for every app       |
 | `pnpm check`                        | Full verification gate (`format:check`, `typecheck`, `test`, `build`)      |
 
-## Adding a New IHC MCP App (e.g. `apps/inventory-mcp` or `apps/hr-mcp`)
+## Adding a New MCP App
 
-1. Create `apps/<name>-mcp/` with `package.json` depending on `"@ihc/erp-core": "workspace:*"` and `"@ihc/mcp-kit": "workspace:*"`.
-2. Reuse `@ihc/erp-core` in `src/domain/` (pure dates, `McpDomainError`, nested form serialization), `@ihc/erp-core/http` (`ErpHttpSession`) and `@ihc/erp-core/config` in `src/infrastructure/`, and `@ihc/mcp-kit` (`executeTool`, annotations, `userPromptResult`) in `src/presentation/mcp/`.
-3. Add a 3-line `build.ts` calling `buildMcpBundle({ appRoot: import.meta.dirname })` from `@ihc/mcp-kit/build`.
+1. Create `apps/<name>-mcp/` with `package.json` depending on the workspace packages you need (`@ihc/mcp-kit`, `@ihc/keychain`, `@ihc/erp-core`, `@ihc/ssh-core`, `@ihc/powershell-core`).
+2. Keep `src/domain/`, `src/application/`, `src/presentation/`, `src/infrastructure/`, and `src/container.ts` aligned with the ESLint Clean Architecture rules.
+3. Add a `build.ts` calling `buildMcpBundle` from `@ihc/mcp-kit/build` (mark `@napi-rs/keyring` external if used).
 4. Root `pnpm check` automatically enforces strict TypeScript, Clean Architecture import boundaries, Clean Code complexity/length limits, Vitest tests, and bundling for your new app.
