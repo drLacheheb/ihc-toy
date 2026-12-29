@@ -56,7 +56,7 @@ export class ErpHttpSession {
   }
 
   get isConfigured(): boolean {
-    return this.username.length > 0 && this.password.length > 0
+    return this.baseUrl.length > 0 && this.username.length > 0 && this.password.length > 0
   }
 
   async rawFetch(url: string, init: RequestInit): Promise<Response> {
@@ -80,7 +80,7 @@ export class ErpHttpSession {
       throw new McpDomainError(
         'NETWORK',
         `Unable to reach ERP server at ${this.baseUrl}: ${msg}`,
-        'Verify the workstation is on the clinic LAN and ERP_BASE_URL is reachable.'
+        'Verify the workstation can reach the configured ERP base URL.'
       )
     }
   }
@@ -90,7 +90,7 @@ export class ErpHttpSession {
       throw new McpDomainError(
         'AUTHENTICATION',
         'ERP credentials are not configured.',
-        'Set ERP_USERNAME and ERP_PASSWORD in your MCP config env block.'
+        'Store your ERP URL, username, and password in the OS keychain using the MCP server --set-credentials command.'
       )
     }
     const initResp = await this.rawFetch(`${this.baseUrl}/Account/LogOn`, { method: 'GET' })

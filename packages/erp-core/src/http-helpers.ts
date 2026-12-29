@@ -53,13 +53,13 @@ export async function parseErpJson(response: Response, context: string): Promise
       throw new McpDomainError(
         'AUTHENTICATION',
         `ERP server returned the login page instead of JSON during ${context}.`,
-        'Check ERP_USERNAME and ERP_PASSWORD in your MCP config.'
+        'Verify your stored ERP credentials in the OS keychain (re-run --set-credentials if they changed).'
       )
     }
     throw new McpDomainError(
       'PROTOCOL',
       `ERP server returned non-JSON for ${context} (HTTP ${String(response.status)}): ${text.slice(0, 220)}`,
-      'Verify ERP_BASE_URL points to the ERP server root URL (e.g. http://172.16.1.2:800).'
+      'Verify the configured ERP base URL points to the ERP server root URL (for example http://erp.example.local:800).'
     )
   }
 }
@@ -75,7 +75,7 @@ function assertRedirectLoginOutcome(resp: Response): void {
     throw new McpDomainError(
       'AUTHENTICATION',
       'ERP server requires a scheduled password change for this account.',
-      'Sign into the ERP web interface once to update your password, then update ERP_PASSWORD.'
+      'Sign into the ERP web interface once to update your password, then re-run --set-credentials.'
     )
   }
   if (loc.includes('account/logon')) {
@@ -103,7 +103,7 @@ export async function verifyLoginResponse(resp: Response): Promise<void> {
     throw new McpDomainError(
       'AUTHENTICATION',
       `ERP login failed: ${extractMessage(parsed, 'Invalid username or password.')}`,
-      'Verify ERP_USERNAME and ERP_PASSWORD in your MCP config.'
+      'Verify your stored ERP credentials in the OS keychain (re-run --set-credentials if they changed).'
     )
   }
   const lower = text.toLowerCase()

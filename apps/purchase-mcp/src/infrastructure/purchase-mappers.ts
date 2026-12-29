@@ -137,7 +137,7 @@ function parseWithSchema<T>(schema: z.ZodType<T>, raw: unknown, context: string)
     throw new McpDomainError(
       'PROTOCOL',
       `Unexpected ERP response shape for ${context}: ${result.error.issues[0]?.message ?? 'invalid payload'}.`,
-      'Verify ERP_BASE_URL and ERP endpoint compatibility.'
+      'Verify the configured ERP base URL and endpoint compatibility.'
     )
   }
   return result.data

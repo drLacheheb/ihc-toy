@@ -120,7 +120,7 @@ function mapSelectItemRow(raw: unknown): ErpItemOption {
     throw new McpDomainError(
       'PROTOCOL',
       `Unexpected ERP response shape for SelectItems row: ${parsed.error.issues[0]?.message ?? 'invalid payload'}.`,
-      'Verify ERP_BASE_URL and ERP endpoint compatibility.'
+      'Verify the configured ERP base URL and endpoint compatibility.'
     )
   }
   const row = parsed.data
