@@ -6,6 +6,9 @@ const execute = promisify(execFile)
 
 export const REPOSITORY = 'drLacheheb/ihc-toy'
 
+const PER_APP_TAG_PATTERN =
+  /^refs\/tags\/([a-z0-9][a-z0-9-]*)@((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/
+
 export interface GitHubReleaseInfo {
   readonly sha: string
   readonly tagName: string
@@ -14,15 +17,25 @@ export interface GitHubReleaseInfo {
   readonly publishedAt: string | null
 }
 
-export function parseReleaseTag(ref: string, sha: string): string {
+export interface ParsedAppReleaseTag {
+  readonly appName: string
+  readonly version: string
+  readonly tag: string
+}
+
+export function parseReleaseTag(ref: string, sha: string): ParsedAppReleaseTag {
   if (!/^[a-f0-9]{40}$/.test(sha)) {
     throw new Error('Expected a full 40-character Git commit SHA')
   }
-  const match = /^refs\/tags\/v((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/.exec(ref)
-  if (!match?.[1] || match[1].length > 128) {
-    throw new Error('Only stable vMAJOR.MINOR.PATCH tags can publish MCP releases')
+  const match = PER_APP_TAG_PATTERN.exec(ref)
+  const appName = match?.[1]
+  const version = match?.[2]
+  if (!appName || !version || `${appName}@${version}`.length > 128) {
+    throw new Error(
+      'Only stable per-app <package-name>@MAJOR.MINOR.PATCH tags can publish MCP releases'
+    )
   }
-  return match[1]
+  return { appName, version, tag: `${appName}@${version}` }
 }
 
 export async function lookupGitHubRelease(
@@ -42,24 +55,23 @@ export async function lookupGitHubRelease(
   return { ...(JSON.parse(stdout) as GitHubReleaseInfo), sha: commit.stdout.trim() }
 }
 
-export async function resolvePublishedVersion(
+export async function resolvePublishedRelease(
   ref: string,
   sha: string,
   lookup: (tag: string) => Promise<GitHubReleaseInfo> = lookupGitHubRelease
-): Promise<string> {
-  const version = parseReleaseTag(ref, sha)
-  const tag = `v${version}`
-  const release = await lookup(tag)
+): Promise<ParsedAppReleaseTag> {
+  const parsed = parseReleaseTag(ref, sha)
+  const release = await lookup(parsed.tag)
   if (
-    release.tagName !== tag ||
+    release.tagName !== parsed.tag ||
     release.sha !== sha ||
     release.isDraft !== false ||
     release.isPrerelease !== false ||
     !release.publishedAt
   ) {
-    throw new Error(`Expected a published stable GitHub release for ${tag} at ${sha}`)
+    throw new Error(`Expected a published stable GitHub release for ${parsed.tag} at ${sha}`)
   }
-  return version
+  return parsed
 }
 
 export function readReleaseContext(env: NodeJS.ProcessEnv = process.env): {
