@@ -10,7 +10,7 @@ AST-guarded PowerShell over SSH MCP server backed by `@ihc/powershell-core`, `@i
 Requires **Node.js `>= 22`** on Linux, macOS, or Windows:
 
 ```bash
-npm install -g https://github.com/drLacheheb/ihc-toy/releases/download/powershell-ssh-mcp@0.2.0/powershell-ssh-mcp.tgz
+npm install -g https://github.com/drLacheheb/ihc-toy/releases/download/powershell-ssh-mcp@0.1.1/powershell-ssh-mcp.tgz
 ```
 
 ## 2. Add a Host Once in Your OS Keychain
@@ -60,7 +60,7 @@ pnpm --filter powershell-ssh-mcp build
 Publish a new independent release of `powershell-ssh-mcp`:
 
 ```bash
-git tag powershell-ssh-mcp@0.2.0
-git push origin main powershell-ssh-mcp@0.2.0
-gh release create powershell-ssh-mcp@0.2.0 --title powershell-ssh-mcp@0.2.0 --notes "Release summary"
+git tag powershell-ssh-mcp@0.1.1
+git push origin main powershell-ssh-mcp@0.1.1
+gh release create powershell-ssh-mcp@0.1.1 --title powershell-ssh-mcp@0.1.1 --notes "Release summary"
 ```
