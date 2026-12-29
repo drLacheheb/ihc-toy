@@ -102,4 +102,54 @@ describe('handleHostCli', () => {
       infoSpy.mockRestore()
     }
   })
+
+  it('edits host IP without re-entering password and migrates password if username changes', async () => {
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    const { store, map } = createFakeStore()
+    const config = readSshRuntimeConfig({}, { os: 'windows' })
+    try {
+      const addAnswers = ['win-01', '192.0.2.10', '', 'ops', 'App server']
+      await handleHostCli(['--add-host'], config, {
+        store,
+        readLine: () => Promise.resolve(addAnswers.shift() ?? ''),
+        readSecret: () => Promise.resolve('keep-me')
+      })
+
+      const editIpAnswers = ['192.0.2.99', '', '', '']
+      await expect(
+        handleHostCli(['--edit-host', 'win-01'], config, {
+          store,
+          readLine: () => Promise.resolve(editIpAnswers.shift() ?? ''),
+          readSecret: () => Promise.resolve('')
+        })
+      ).resolves.toBe(true)
+
+      const afterIpEdit = await resolveRuntimeHosts(config, store, 'windows')
+      expect(afterIpEdit[0]?.host).toBe('192.0.2.99')
+      expect(afterIpEdit[0]?.description).toBe('App server')
+      expect(map.get('ssh-mcp:ops@win-01')).toBe('keep-me')
+
+      const editUserAnswers = ['', '2222', 'admin', '-']
+      await expect(
+        handleHostCli(['--edit-host', 'win-01'], config, {
+          store,
+          readLine: () => Promise.resolve(editUserAnswers.shift() ?? ''),
+          readSecret: () => Promise.resolve('')
+        })
+      ).resolves.toBe(true)
+
+      const afterUserEdit = await resolveRuntimeHosts(config, store, 'windows')
+      expect(afterUserEdit[0]).toMatchObject({
+        alias: 'win-01',
+        host: '192.0.2.99',
+        port: 2222,
+        username: 'admin'
+      })
+      expect(afterUserEdit[0]?.description).toBeUndefined()
+      expect(map.has('ssh-mcp:ops@win-01')).toBe(false)
+      expect(map.get('ssh-mcp:admin@win-01')).toBe('keep-me')
+    } finally {
+      infoSpy.mockRestore()
+    }
+  })
 })

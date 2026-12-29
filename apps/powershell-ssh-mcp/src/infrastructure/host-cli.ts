@@ -38,6 +38,8 @@ const HostInputSchema = z.object({
   password: z.string().min(1)
 })
 
+const EditHostSchema = HostInputSchema.omit({ alias: true, password: true })
+
 function requireAlias(args: readonly string[], flag: string): string {
   const alias = args[1]?.trim()
   if (!alias) {
@@ -169,6 +171,95 @@ async function runDeletePassword(
   )
 }
 
+function keepOrReplace(raw: string, fallback: string): string {
+  return raw.length > 0 ? raw : fallback
+}
+
+function resolveEditedDescription(raw: string, current: string | undefined): string | undefined {
+  if (raw === '-') {
+    return undefined
+  }
+  return raw.length > 0 ? raw : current
+}
+
+async function promptEditInput(current: SshHostProfile, deps: HostCliDeps) {
+  const readLine = deps.readLine ?? readLineFromTerminal
+  const readSecret = deps.readSecret ?? readSecretFromTerminal
+  const hostRaw = await readLine(`Hostname or IP [${current.host}]: `)
+  const portRaw = await readLine(`SSH port [${String(current.port)}]: `)
+  const userRaw = await readLine(`SSH username [${current.username}]: `)
+  const descRaw = await readLine(
+    `Description [${current.description ?? 'none'}] (enter "-" to clear): `
+  )
+  const newPassword = await readSecret('New SSH password (leave blank to keep current): ')
+
+  const parsed = EditHostSchema.safeParse({
+    host: keepOrReplace(hostRaw, current.host),
+    port: keepOrReplace(portRaw, String(current.port)),
+    username: keepOrReplace(userRaw, current.username),
+    description: resolveEditedDescription(descRaw, current.description)
+  })
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0]?.message ?? 'Invalid host details.'
+    throw new McpDomainError('VALIDATION', `Invalid SSH host entry: ${issue}`)
+  }
+  const updated: SshHostProfile = {
+    alias: current.alias,
+    host: parsed.data.host,
+    port: parsed.data.port,
+    username: parsed.data.username,
+    os: current.os,
+    keychainService: current.keychainService,
+    ...(parsed.data.description !== undefined ? { description: parsed.data.description } : {})
+  }
+  return { updated, newPassword }
+}
+
+async function syncEditedPassword(
+  store: ISecretStore,
+  change: {
+    readonly previous: SshHostProfile
+    readonly updated: SshHostProfile
+    readonly newPassword: string
+  }
+): Promise<void> {
+  const oldLookup = buildSecretLookup(change.previous)
+  const newLookup = buildSecretLookup(change.updated)
+  const userChanged = change.previous.username !== change.updated.username
+  if (change.newPassword.length > 0) {
+    await store.setSecret(newLookup, change.newPassword)
+    if (userChanged) {
+      await store.deleteSecret(oldLookup)
+    }
+    return
+  }
+  if (userChanged) {
+    const existingSecret = await store.getSecret(oldLookup)
+    if (existingSecret !== undefined) {
+      await store.setSecret(newLookup, existingSecret)
+      await store.deleteSecret(oldLookup)
+    }
+  }
+}
+
+async function runEditHost(
+  input: { readonly alias: string; readonly config: SshRuntimeConfig },
+  store: ISecretStore,
+  deps: HostCliDeps
+): Promise<void> {
+  const existing = await loadAllKeychainHosts(store, 'windows', input.config.keychainService)
+  const current = resolveAllowedHost(existing, input.alias)
+  const { updated, newPassword } = await promptEditInput(current, deps)
+  const nextHosts = existing.map((item) =>
+    normalizeAlias(item.alias) === normalizeAlias(current.alias) ? updated : item
+  )
+  await saveKeychainHosts(store, nextHosts, input.config.keychainService)
+  await syncEditedPassword(store, { previous: current, updated, newPassword })
+  console.info(
+    `Updated SSH host "${updated.alias}" (${updated.username}@${updated.host}:${String(updated.port)}) in OS keychain.`
+  )
+}
+
 export async function handleHostCli(
   args: readonly string[],
   config: SshRuntimeConfig,
@@ -182,6 +273,9 @@ export async function handleHostCli(
   switch (flag) {
     case '--add-host':
       await runAddHost(config, store, deps)
+      return true
+    case '--edit-host':
+      await runEditHost({ alias: requireAlias(args, flag), config }, store, deps)
       return true
     case '--list-hosts':
       await runListHosts(config, store)
