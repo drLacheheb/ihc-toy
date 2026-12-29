@@ -14,12 +14,17 @@ export interface Ssh2TransportOptions {
   readonly connectTimeoutMs?: number | undefined
   readonly defaultExecTimeoutMs?: number | undefined
   readonly defaultMaxOutputBytes?: number | undefined
+  readonly clientFactory?: (() => Client) | undefined
 }
 
 interface RawExecOutcome {
   readonly exitCode: number
   readonly stdout: string
   readonly stderr: string
+}
+
+function swallowError(): void {
+  // Handled by active once/exec promise listeners; prevents uncaught EventEmitter crashes.
 }
 
 function collectStream(
@@ -33,6 +38,8 @@ function collectStream(
   let errLen = 0
   const cap = maxBytes + 1024
 
+  stream.on('error', swallowError)
+  stream.stderr.on('error', swallowError)
   stream.on('data', (chunk: Buffer) => {
     if (outLen < cap) {
       outChunks.push(chunk)
@@ -69,8 +76,16 @@ function execOnClient(
   limits: { readonly maxBytes: number; readonly timeoutMs: number }
 ): Promise<RawExecOutcome> {
   return new Promise((resolve, reject) => {
+    const onClientError = (err: Error) => {
+      reject(err)
+    }
+    const finish = () => {
+      client.off('error', onClientError)
+    }
+    client.once('error', onClientError)
     client.exec(options.command, (err, stream) => {
       if (err) {
+        finish()
         reject(err)
         return
       }
@@ -78,7 +93,16 @@ function execOnClient(
       if (options.stdin !== undefined) {
         stream.end(options.stdin, 'utf8')
       }
-      outcome.then(resolve, reject)
+      outcome.then(
+        (res) => {
+          finish()
+          resolve(res)
+        },
+        (execErr: unknown) => {
+          finish()
+          reject(execErr instanceof Error ? execErr : new Error(String(execErr)))
+        }
+      )
     })
   })
 }
@@ -101,19 +125,38 @@ function mapSshError(error: unknown, profile: SshHostProfile, cliName?: string):
   )
 }
 
+function formatExecResult(
+  profile: SshHostProfile,
+  raw: RawExecOutcome,
+  meta: { readonly password: string; readonly maxBytes: number; readonly startedAt: number }
+): SshExecResult {
+  const cleanOut = truncateOutput(redactSecrets(raw.stdout, [meta.password]), meta.maxBytes)
+  const cleanErr = truncateOutput(redactSecrets(raw.stderr, [meta.password]), meta.maxBytes)
+  return {
+    hostAlias: profile.alias,
+    exitCode: raw.exitCode,
+    stdout: cleanOut.text,
+    stderr: cleanErr.text,
+    durationMs: Date.now() - meta.startedAt,
+    truncated: cleanOut.truncated || cleanErr.truncated
+  }
+}
+
 export class Ssh2Transport implements ISshTransport {
   readonly #secrets: ISecretStore
   readonly #cliName: string | undefined
   readonly #connectTimeoutMs: number
   readonly #defaultExecTimeoutMs: number
   readonly #defaultMaxOutputBytes: number
+  readonly #clientFactory: () => Client
 
   constructor(options: Ssh2TransportOptions) {
     this.#secrets = options.secrets
     this.#cliName = options.cliName
-    this.#connectTimeoutMs = options.connectTimeoutMs ?? 10_000
+    this.#connectTimeoutMs = options.connectTimeoutMs ?? 15_000
     this.#defaultExecTimeoutMs = options.defaultExecTimeoutMs ?? 30_000
     this.#defaultMaxOutputBytes = options.defaultMaxOutputBytes ?? 64 * 1024
+    this.#clientFactory = options.clientFactory ?? (() => new Client())
   }
 
   async exec(profile: SshHostProfile, options: SshExecOptions): Promise<SshExecResult> {
@@ -127,7 +170,8 @@ export class Ssh2Transport implements ISshTransport {
     }
 
     const startedAt = Date.now()
-    const client = new Client()
+    const client = this.#clientFactory()
+    client.on('error', swallowError)
     const maxBytes = options.maxOutputBytes ?? this.#defaultMaxOutputBytes
     const timeoutMs = options.timeoutMs ?? this.#defaultExecTimeoutMs
 
@@ -143,17 +187,9 @@ export class Ssh2Transport implements ISshTransport {
       await ready
 
       const raw = await execOnClient(client, options, { maxBytes, timeoutMs })
-      const cleanOut = truncateOutput(redactSecrets(raw.stdout, [password]), maxBytes)
-      const cleanErr = truncateOutput(redactSecrets(raw.stderr, [password]), maxBytes)
-      return {
-        hostAlias: profile.alias,
-        exitCode: raw.exitCode,
-        stdout: cleanOut.text,
-        stderr: cleanErr.text,
-        durationMs: Date.now() - startedAt,
-        truncated: cleanOut.truncated || cleanErr.truncated
-      }
+      return formatExecResult(profile, raw, { password, maxBytes, startedAt })
     } catch (error: unknown) {
+      client.destroy()
       throw mapSshError(error, profile, this.#cliName)
     } finally {
       client.end()
