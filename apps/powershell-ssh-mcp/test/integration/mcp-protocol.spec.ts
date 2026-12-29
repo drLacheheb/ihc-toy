@@ -20,7 +20,12 @@ const TEST_HOSTS: readonly SshHostProfile[] = [
 async function connectInMemoryMcp() {
   const gateway = new FakePowerShellGateway()
   const server = buildPowerShellSshMcpServer(
-    { hosts: TEST_HOSTS, connectTimeoutMs: 5_000, maxOutputBytes: 64 * 1024 },
+    {
+      hosts: TEST_HOSTS,
+      keychainService: DEFAULT_KEYCHAIN_SERVICE,
+      connectTimeoutMs: 5_000,
+      maxOutputBytes: 64 * 1024
+    },
     { gateway }
   )
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()

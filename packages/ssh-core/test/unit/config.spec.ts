@@ -3,10 +3,16 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { McpDomainError } from '@ihc/erp-core'
+import type { ISecretStore, SecretLookup } from '@ihc/keychain'
 import { describe, expect, it } from 'vitest'
 
 import { checkHostsKeychainStatus, DEFAULT_KEYCHAIN_SERVICE, type SshHostProfile } from '../../src'
-import { readSshRuntimeConfig } from '../../src/config'
+import {
+  loadAllKeychainHosts,
+  readSshRuntimeConfig,
+  resolveRuntimeHosts,
+  saveKeychainHosts
+} from '../../src/config'
 
 const SAMPLE_HOSTS: readonly SshHostProfile[] = [
   {
@@ -16,13 +22,36 @@ const SAMPLE_HOSTS: readonly SshHostProfile[] = [
     username: 'ops',
     os: 'windows',
     keychainService: DEFAULT_KEYCHAIN_SERVICE
+  },
+  {
+    alias: 'linux-01',
+    host: '192.0.2.20',
+    port: 22,
+    username: 'ops',
+    os: 'linux',
+    keychainService: DEFAULT_KEYCHAIN_SERVICE
   }
 ]
+
+function createFakeStore(): ISecretStore {
+  const map = new Map<string, string>()
+  const key = (lookup: SecretLookup) => `${lookup.service}:${lookup.account}`
+  return {
+    getSecret: (lookup) => Promise.resolve(map.get(key(lookup))),
+    hasSecret: (lookup) => Promise.resolve(map.has(key(lookup))),
+    setSecret: (lookup, secret) => {
+      map.set(key(lookup), secret)
+      return Promise.resolve()
+    },
+    deleteSecret: (lookup) => Promise.resolve(map.delete(key(lookup)))
+  }
+}
 
 describe('ssh-core config and host status', () => {
   it('returns an empty allowlist when neither SSH_HOSTS_JSON nor SSH_HOSTS_FILE is configured', () => {
     const config = readSshRuntimeConfig({}, { os: 'windows' })
     expect(config.hosts).toEqual([])
+    expect(config.keychainService).toBe(DEFAULT_KEYCHAIN_SERVICE)
   })
 
   it('parses SSH_HOSTS_JSON filtered by target OS and rejects invalid JSON', () => {
@@ -55,11 +84,26 @@ describe('ssh-core config and host status', () => {
     expect(config.hosts.map((h) => h.alias)).toEqual(['app-01'])
 
     const statuses = await checkHostsKeychainStatus(
-      SAMPLE_HOSTS,
+      SAMPLE_HOSTS.slice(0, 1),
       () => Promise.resolve(false),
       'powershell-ssh-mcp'
     )
     expect(statuses[0]?.keychainReady).toBe(false)
     expect(statuses[0]?.storeHint).toContain('powershell-ssh-mcp --set-password win-01')
+  })
+
+  it('stores and resolves OS-filtered hosts from the OS keychain without overwriting other OS hosts', async () => {
+    const store = createFakeStore()
+    await saveKeychainHosts(store, SAMPLE_HOSTS)
+
+    const all = await loadAllKeychainHosts(store, 'windows')
+    expect(all.map((h) => h.alias)).toEqual(['win-01', 'linux-01'])
+
+    const config = readSshRuntimeConfig({}, { os: 'windows' })
+    const windowsOnly = await resolveRuntimeHosts(config, store, 'windows')
+    expect(windowsOnly.map((h) => h.alias)).toEqual(['win-01'])
+
+    await saveKeychainHosts(store, [])
+    await expect(loadAllKeychainHosts(store, 'windows')).resolves.toEqual([])
   })
 })

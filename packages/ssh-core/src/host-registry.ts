@@ -4,9 +4,17 @@ import { buildStoreSecretHint, type SecretLookup } from '@ihc/keychain'
 import type { SshHostProfile, SshTargetOs } from './types'
 
 export const DEFAULT_KEYCHAIN_SERVICE = 'ssh-mcp'
+export const KEYCHAIN_HOSTS_ACCOUNT = 'hosts'
 
 export function normalizeAlias(alias: string): string {
   return alias.trim().toLowerCase()
+}
+
+export function buildHostsLookup(service = DEFAULT_KEYCHAIN_SERVICE): SecretLookup {
+  return {
+    service,
+    account: KEYCHAIN_HOSTS_ACCOUNT
+  }
 }
 
 export function buildSecretLookup(profile: SshHostProfile): SecretLookup {
@@ -40,7 +48,7 @@ export function resolveAllowedHost(
     throw new McpDomainError(
       'FORBIDDEN',
       `Host "${requestedAlias}" is not in the configured SSH host allowlist.`,
-      `Configure hosts via SSH_HOSTS_FILE or SSH_HOSTS_JSON. Allowed aliases: ${allowed}.`
+      `Add a host with --add-host or configure SSH_HOSTS_FILE / SSH_HOSTS_JSON. Allowed aliases: ${allowed}.`
     )
   }
   return match

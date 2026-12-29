@@ -1,13 +1,15 @@
 import { readFileSync } from 'node:fs'
 
 import { McpDomainError } from '@ihc/erp-core'
+import type { ISecretStore } from '@ihc/keychain'
 import { z } from 'zod'
 
-import { DEFAULT_KEYCHAIN_SERVICE, filterHostsByOs } from './host-registry'
+import { buildHostsLookup, DEFAULT_KEYCHAIN_SERVICE, filterHostsByOs } from './host-registry'
 import type { SshHostProfile, SshTargetOs } from './types'
 
 export interface SshRuntimeConfig {
   readonly hosts: readonly SshHostProfile[]
+  readonly keychainService: string
   readonly connectTimeoutMs: number
   readonly maxOutputBytes: number
 }
@@ -60,10 +62,10 @@ function readRawHostsJson(
   }
 }
 
-function parseHostsJson(input: {
+function decodeHostsJson(input: {
   readonly source: string
   readonly raw: string
-  readonly os: SshTargetOs
+  readonly defaultOs: SshTargetOs
   readonly defaultService: string
 }): readonly SshHostProfile[] {
   let decoded: unknown
@@ -80,16 +82,15 @@ function parseHostsJson(input: {
       `Invalid SSH hosts JSON in ${input.source}: ${parsed.error.issues[0]?.message ?? 'expected host array'}`
     )
   }
-  const profiles: SshHostProfile[] = parsed.data.map((item) => ({
+  return parsed.data.map((item) => ({
     alias: item.alias.toLowerCase(),
     host: item.host,
     port: item.port,
     username: item.username,
-    os: item.os ?? input.os,
+    os: item.os ?? input.defaultOs,
     keychainService: item.keychainService ?? input.defaultService,
     ...(item.description !== undefined ? { description: item.description } : {})
   }))
-  return filterHostsByOs(profiles, input.os)
 }
 
 export function readSshRuntimeConfig(
@@ -97,17 +98,66 @@ export function readSshRuntimeConfig(
   options: ReadSshRuntimeConfigOptions
 ): SshRuntimeConfig {
   const serviceParsed = NonEmptyStringSchema.safeParse(env.SSH_KEYCHAIN_SERVICE)
-  const defaultService = serviceParsed.success ? serviceParsed.data : DEFAULT_KEYCHAIN_SERVICE
+  const keychainService = serviceParsed.success ? serviceParsed.data : DEFAULT_KEYCHAIN_SERVICE
   const rawSource = readRawHostsJson(
     env,
     options.hostsEnvVar ?? 'SSH_HOSTS_JSON',
     options.hostsFileEnvVar ?? 'SSH_HOSTS_FILE'
   )
-  const hosts = rawSource ? parseHostsJson({ ...rawSource, os: options.os, defaultService }) : []
+  const hosts = rawSource
+    ? filterHostsByOs(
+        decodeHostsJson({ ...rawSource, defaultOs: options.os, defaultService: keychainService }),
+        options.os
+      )
+    : []
 
   return {
     hosts,
+    keychainService,
     connectTimeoutMs: parseEnvInt(env.SSH_CONNECT_TIMEOUT_MS, 10_000),
     maxOutputBytes: parseEnvInt(env.SSH_MAX_OUTPUT_BYTES, 64 * 1024)
   }
+}
+
+export async function loadAllKeychainHosts(
+  store: ISecretStore,
+  defaultOs: SshTargetOs,
+  keychainService = DEFAULT_KEYCHAIN_SERVICE
+): Promise<readonly SshHostProfile[]> {
+  const lookup = buildHostsLookup(keychainService)
+  const raw = await store.getSecret(lookup)
+  if (!raw) {
+    return []
+  }
+  return decodeHostsJson({
+    source: `OS keychain (${lookup.service}:${lookup.account})`,
+    raw,
+    defaultOs,
+    defaultService: keychainService
+  })
+}
+
+export async function saveKeychainHosts(
+  store: ISecretStore,
+  hosts: readonly SshHostProfile[],
+  keychainService = DEFAULT_KEYCHAIN_SERVICE
+): Promise<void> {
+  const lookup = buildHostsLookup(keychainService)
+  if (hosts.length === 0) {
+    await store.deleteSecret(lookup)
+    return
+  }
+  await store.setSecret(lookup, JSON.stringify(hosts))
+}
+
+export async function resolveRuntimeHosts(
+  config: SshRuntimeConfig,
+  store: ISecretStore,
+  os: SshTargetOs
+): Promise<readonly SshHostProfile[]> {
+  if (config.hosts.length > 0) {
+    return config.hosts
+  }
+  const stored = await loadAllKeychainHosts(store, os, config.keychainService)
+  return filterHostsByOs(stored, os)
 }

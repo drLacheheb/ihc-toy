@@ -1,8 +1,10 @@
 export {
+  buildHostsLookup,
   buildSecretLookup,
   buildStorePasswordHint,
   DEFAULT_KEYCHAIN_SERVICE,
   filterHostsByOs,
+  KEYCHAIN_HOSTS_ACCOUNT,
   normalizeAlias,
   resolveAllowedHost
 } from './host-registry'
