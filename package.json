@@ -6,6 +6,7 @@
   "scripts": {
     "build": "pnpm -r --if-present build",
     "build:purchase": "pnpm --filter ihc-purchase-mcp build",
+    "build:bash-ssh": "pnpm --filter bash-ssh-mcp build",
     "build:powershell-ssh": "pnpm --filter powershell-ssh-mcp build",
     "release:pack": "pnpm build && node scripts/release/publish-mcp.ts --pack-only --out release",
     "test": "pnpm -r --if-present test && pnpm test:automation",
