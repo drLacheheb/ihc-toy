@@ -5,8 +5,8 @@ import { buildStoreSecretHint, type SecretLookup } from '../../src'
 import { type KeyringEntryLike, KeyringSecretStore } from '../../src/keyring'
 
 const LOOKUP: SecretLookup = {
-  service: 'ssh-mcp',
-  account: 'ops@app-01'
+  service: 'ihc-purchase-mcp',
+  account: 'erp'
 }
 
 function createMemoryStore() {
@@ -63,9 +63,9 @@ describe('KeyringSecretStore', () => {
   })
 
   it('formats cross-platform store hints with or without a CLI command', () => {
-    expect(buildStoreSecretHint(LOOKUP)).toContain('service "ssh-mcp" and account "ops@app-01"')
-    expect(buildStoreSecretHint(LOOKUP, 'powershell-ssh-mcp --set-password app-01')).toContain(
-      'powershell-ssh-mcp --set-password app-01'
+    expect(buildStoreSecretHint(LOOKUP)).toContain('service "ihc-purchase-mcp" and account "erp"')
+    expect(buildStoreSecretHint(LOOKUP, 'ihc-purchase-mcp --set-credentials')).toContain(
+      'ihc-purchase-mcp --set-credentials'
     )
   })
 })
