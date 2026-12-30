@@ -94,4 +94,37 @@ describe('purchase-mcp OS keychain credentials', () => {
     map.set('ihc-erp:default', 'not-json')
     await expect(loadErpCredentials(config, store)).rejects.toThrow(McpDomainError)
   })
+
+  it('prints --help, --version, and --status without exposing password', async () => {
+    const logged: string[] = []
+    const infoSpy = vi.spyOn(console, 'info').mockImplementation((msg: unknown) => {
+      logged.push(String(msg))
+    })
+    const { store } = createFakeStore()
+    const config = readBaseErpConfig({})
+    try {
+      await expect(handleCredentialsCli(['--help'], config, { store })).resolves.toBe(true)
+      await expect(
+        handleCredentialsCli(['--version'], config, { store, version: '0.2.1' })
+      ).resolves.toBe(true)
+      await expect(handleCredentialsCli(['--status'], config, { store })).resolves.toBe(true)
+
+      const answers = ['http://erp.example.local:800', 'buyer1']
+      await handleCredentialsCli(['--set-credentials'], config, {
+        store,
+        readLine: () => Promise.resolve(answers.shift() ?? ''),
+        readSecret: () => Promise.resolve('never-print-this-password')
+      })
+      await expect(handleCredentialsCli(['--status'], config, { store })).resolves.toBe(true)
+
+      expect(logged[0]).toContain('--set-credentials')
+      expect(logged[1]).toBe('ihc-purchase-mcp 0.2.1')
+      expect(logged[2]).toContain('Not configured')
+      expect(logged[4]).toContain('Base URL: http://erp.example.local:800')
+      expect(logged[4]).toContain('Username: buyer1')
+      expect(logged.join('\n')).not.toContain('never-print-this-password')
+    } finally {
+      infoSpy.mockRestore()
+    }
+  })
 })

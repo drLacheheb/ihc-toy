@@ -22,6 +22,7 @@ export type ErpCredentials = z.infer<typeof ErpCredentialsSchema>
 
 export interface CredentialsCliDeps {
   readonly store?: ISecretStore | undefined
+  readonly version?: string | undefined
   readonly readLine?: ((prompt: string) => Promise<string>) | undefined
   readonly readSecret?: ((prompt: string) => Promise<string>) | undefined
 }
@@ -91,18 +92,53 @@ async function promptErpCredentials(deps: CredentialsCliDeps): Promise<ErpCreden
   return checked.data
 }
 
-export async function handleCredentialsCli(
-  args: readonly string[],
-  config: BaseErpConfig,
-  deps: CredentialsCliDeps = {}
-): Promise<boolean> {
-  const flag = args[0]
-  if (flag !== '--set-credentials' && flag !== '--delete-credentials') {
-    return false
+function printHelp(): void {
+  console.info(
+    [
+      'Usage: ihc-purchase-mcp [option]',
+      '',
+      'Run with no arguments to start the MCP stdio server.',
+      '',
+      'Options:',
+      '  --set-credentials     Store ERP base URL, username, and password in the OS keychain',
+      '  --status              Show stored ERP base URL and username (never prints password)',
+      '  --delete-credentials  Remove stored ERP credentials from the OS keychain',
+      '  -v, --version         Print version',
+      '  -h, --help            Show this help message'
+    ].join('\n')
+  )
+}
+
+async function runStatus(config: BaseErpConfig, store: ISecretStore): Promise<void> {
+  const lookup = buildErpSecretLookup(config)
+  const creds = await loadErpCredentials(config, store)
+  if (!creds.baseUrl) {
+    console.info(
+      `Not configured in OS keychain (service "${lookup.service}", account "${lookup.account}"). Run: ihc-purchase-mcp --set-credentials`
+    )
+    return
   }
+  console.info(
+    [
+      `Keychain: service "${lookup.service}", account "${lookup.account}"`,
+      `Base URL: ${creds.baseUrl}`,
+      `Username: ${creds.username}`,
+      'Password: stored'
+    ].join('\n')
+  )
+}
+
+async function runKeychainCommand(
+  flag: string,
+  config: BaseErpConfig,
+  deps: CredentialsCliDeps
+): Promise<boolean> {
   const lookup = buildErpSecretLookup(config)
   const store = deps.store ?? new KeyringSecretStore()
-
+  if (flag === '--status') {
+    await runStatus(config, store)
+    return true
+  }
   if (flag === '--set-credentials') {
     const credentials = await promptErpCredentials(deps)
     await store.setSecret(lookup, JSON.stringify(credentials))
@@ -111,12 +147,34 @@ export async function handleCredentialsCli(
     )
     return true
   }
+  if (flag === '--delete-credentials') {
+    const deleted = await store.deleteSecret(lookup)
+    console.info(
+      deleted
+        ? `Deleted ERP credentials from OS keychain (service "${lookup.service}", account "${lookup.account}").`
+        : `No stored ERP credentials found for service "${lookup.service}", account "${lookup.account}".`
+    )
+    return true
+  }
+  return false
+}
 
-  const deleted = await store.deleteSecret(lookup)
-  console.info(
-    deleted
-      ? `Deleted ERP credentials from OS keychain (service "${lookup.service}", account "${lookup.account}").`
-      : `No stored ERP credentials found for service "${lookup.service}", account "${lookup.account}".`
-  )
-  return true
+export function handleCredentialsCli(
+  args: readonly string[],
+  config: BaseErpConfig,
+  deps: CredentialsCliDeps = {}
+): Promise<boolean> {
+  const flag = args[0]
+  if (!flag) {
+    return Promise.resolve(false)
+  }
+  if (flag === '-h' || flag === '--help') {
+    printHelp()
+    return Promise.resolve(true)
+  }
+  if (flag === '-v' || flag === '--version') {
+    console.info(`ihc-purchase-mcp ${deps.version ?? '0.1.0'}`)
+    return Promise.resolve(true)
+  }
+  return runKeychainCommand(flag, config, deps)
 }

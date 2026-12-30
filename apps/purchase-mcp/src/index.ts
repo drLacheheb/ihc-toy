@@ -1,5 +1,6 @@
 import process from 'node:process'
 
+import { readPackageVersion } from '@ihc/mcp-kit/version'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 
 import { buildIhcPurchaseMcpServer } from './container'
@@ -7,7 +8,8 @@ import { handleCredentialsCli, loadErpCredentials, readRuntimeConfig } from './i
 
 async function main(): Promise<void> {
   const baseConfig = readRuntimeConfig(process.env)
-  if (await handleCredentialsCli(process.argv.slice(2), baseConfig)) {
+  const version = readPackageVersion(new URL('../package.json', import.meta.url))
+  if (await handleCredentialsCli(process.argv.slice(2), baseConfig, { version })) {
     return
   }
   const credentials = await loadErpCredentials(baseConfig)

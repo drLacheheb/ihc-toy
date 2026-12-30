@@ -22,10 +22,12 @@ Works identically on Linux, macOS, and Windows (prompts for base URL, username, 
 ihc-purchase-mcp --set-credentials
 ```
 
-To remove stored credentials later:
+To inspect or remove stored credentials later:
 
 ```bash
+ihc-purchase-mcp --status
 ihc-purchase-mcp --delete-credentials
+ihc-purchase-mcp --help
 ```
 
 You can optionally manage multiple profiles using `ERP_KEYCHAIN_ACCOUNT` (default `default`) and `ERP_KEYCHAIN_SERVICE` (default `ihc-erp`).
